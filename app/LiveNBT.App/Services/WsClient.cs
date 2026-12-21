@@ -7,7 +7,7 @@ namespace LiveNBT.App.Services;
 
 /// <summary>
 /// One LiveNBT server connection. Create, ConnectAsync, RequestAsync, DisposeAsync.
-/// Events are raised on the receive-loop thread — UI consumers must marshal.
+/// Events are raised on the receive-loop thread, so UI consumers must marshal.
 /// IsConnected reflects the socket only; it is true during the hello/auth handshake.
 /// </summary>
 public sealed class WsClient : IAsyncDisposable
@@ -26,18 +26,30 @@ public sealed class WsClient : IAsyncDisposable
     public event Action<ServerMessage>? UpdateReceived;
     public event Action<string?>? Closed;
     public event Action<string>? ProtocolNotice;
+    /// <summary>Pushes other than watch updates, for example <c>roots</c> when a player joins or leaves.</summary>
+    public event Action<ServerMessage>? PushReceived;
 
     public bool IsConnected => _socket?.State == WebSocketState.Open;
 
+    /// <summary>The hello of the current (or last) connection; fields are null on older agents.</summary>
+    public HelloInfo? Hello { get; private set; }
+
+    /// <summary>Budget for the TCP and WebSocket handshake; the hello and auth steps have their own 5 s each.</summary>
+    public TimeSpan ConnectTimeout { get; set; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>Connect, wait for hello, authenticate. Failures throw <see cref="ConnectException"/> with the
+    /// reason classified (refused, timeout, wrong token, cancelled), so callers can decide whether to retry.</summary>
     public async Task ConnectAsync(string host, int port, string token, CancellationToken ct = default)
     {
-        await _connectLock.WaitAsync(ct);
+        try { await _connectLock.WaitAsync(ct); }
+        catch (OperationCanceledException e) { throw new ConnectException(ConnectFailure.Cancelled, "cancelled", inner: e); }
         try
         {
             await DisposeAsync();
 
             var router = new MessageRouter();           // fresh router per connection
             router.UpdateReceived += msg => UpdateReceived?.Invoke(msg);
+            router.PushReceived += msg => PushReceived?.Invoke(msg);
             // a late reply to a timed-out (forgotten) request is only news when it carries an error
             router.UnmatchedReply += msg =>
             {
@@ -51,18 +63,49 @@ public sealed class WsClient : IAsyncDisposable
             Closed += onClosed;
             _router = router;
 
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             try
             {
                 _socket = new ClientWebSocket();
                 _cts = new CancellationTokenSource();
                 // a raw IPv6 literal must be bracketed in a URI authority (ws://[::1]:25599/)
                 string authority = host.Contains(':') && !host.StartsWith('[') ? $"[{host}]" : host;
-                await _socket.ConnectAsync(new Uri($"ws://{authority}:{port}/"), ct);
+                timeout.CancelAfter(ConnectTimeout);
+                try
+                {
+                    await _socket.ConnectAsync(new Uri($"ws://{authority}:{port}/"), timeout.Token);
+                }
+                catch (OperationCanceledException e) when (!ct.IsCancellationRequested)
+                {
+                    throw new ConnectException(ConnectFailure.Timeout,
+                        $"no answer from {host}:{port} within {ConnectTimeout.TotalSeconds:0} s", inner: e);
+                }
+                catch (Exception e) when (e is WebSocketException or System.Net.Sockets.SocketException or System.Net.Http.HttpRequestException)
+                {
+                    throw new ConnectException(FriendlyErrors.Classify(e), e.Message, inner: e);
+                }
                 _receiveLoop = Task.Run(() => ReceiveLoopAsync(_socket, router, _cts.Token), CancellationToken.None);
 
-                await helloTcs.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
-                ServerMessage authReply = await RequestAsync("auth", token: token).WaitAsync(TimeSpan.FromSeconds(5), ct);
-                if (!authReply.Ok) throw new InvalidOperationException($"auth failed: {authReply.Error}");
+                ServerMessage hello;
+                try { hello = await helloTcs.Task.WaitAsync(TimeSpan.FromSeconds(5), ct); }
+                catch (TimeoutException e)
+                {
+                    throw new ConnectException(ConnectFailure.Timeout, "the server accepted the connection but never said hello (is this a LiveNBT port?)", inner: e);
+                }
+                catch (InvalidOperationException e) { throw new ConnectException(ConnectFailure.Closed, e.Message, inner: e); }
+                Hello = HelloInfo.Parse(hello.Raw);
+
+                ServerMessage authReply;
+                try { authReply = await RequestAsync("auth", token: token).WaitAsync(TimeSpan.FromSeconds(5), ct); }
+                catch (TimeoutException e) { throw new ConnectException(ConnectFailure.Timeout, "no answer to sign-in", inner: e); }
+                catch (InvalidOperationException e) { throw new ConnectException(ConnectFailure.Closed, e.Message, inner: e); }
+                if (!authReply.Ok)
+                    throw new ConnectException(ConnectFailure.Auth, $"auth failed: {authReply.Error}", authReply.Code ?? FriendlyErrors.CodeFromText(authReply.Error ?? ""));
+            }
+            catch (OperationCanceledException e) when (ct.IsCancellationRequested)
+            {
+                await DisposeAsync();
+                throw new ConnectException(ConnectFailure.Cancelled, "cancelled", inner: e);
             }
             catch
             {
@@ -104,9 +147,22 @@ public sealed class WsClient : IAsyncDisposable
         }
         catch (TimeoutException)
         {
-            router.Forget(id); // caller gave up — don't leave the pending entry to leak
+            router.Forget(id); // caller gave up: don't leave the pending entry to leak
             throw;
         }
+    }
+
+    /// <summary>Send a hand-built request (an id is added). For test hooks only; the app uses <see cref="RequestAsync"/>.</summary>
+    internal async Task<ServerMessage> RawRequestAsync(System.Text.Json.Nodes.JsonObject body)
+    {
+        ClientWebSocket socket = _socket ?? throw new InvalidOperationException("not connected");
+        MessageRouter router = _router ?? throw new InvalidOperationException("not connected");
+        var (id, reply) = router.NewRequest();
+        body["id"] = id;
+        await _sendLock.WaitAsync();
+        try { await socket.SendAsync(Encoding.UTF8.GetBytes(body.ToJsonString()), WebSocketMessageType.Text, true, CancellationToken.None); }
+        finally { _sendLock.Release(); }
+        return await reply.WaitAsync(TimeSpan.FromSeconds(10));
     }
 
     private async Task ReceiveLoopAsync(ClientWebSocket socket, MessageRouter router, CancellationToken ct)

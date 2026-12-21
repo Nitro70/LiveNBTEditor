@@ -5,7 +5,7 @@
         WindowStartupLocation="CenterOwner"
         Background="{StaticResource Bg0Brush}" Foreground="{StaticResource TextPrimaryBrush}"
         PreviewKeyDown="OnWindowKeyDown">
-    <Grid Margin="12">
+    <Grid Margin="16">
         <Grid.RowDefinitions>
             <RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
@@ -20,9 +20,9 @@
         <DockPanel Grid.Row="2" Margin="0,10,0,0" LastChildFill="False">
             <TextBlock DockPanel.Dock="Left" VerticalAlignment="Center"
                        Foreground="{StaticResource TextDisabledBrush}"
-                       Text="Ctrl+Enter to apply — the whole subtree is replaced live"/>
-            <Button DockPanel.Dock="Right" Content="Cancel" Width="70" IsCancel="True"/>
-            <Button DockPanel.Dock="Right" Content="Apply" Width="80" Margin="0,0,8,0" Click="OnApply"/>
+                       Text="Ctrl+Enter applies it. The whole subtree is replaced live."/>
+            <Button DockPanel.Dock="Right" Content="Cancel" Width="80" IsCancel="True"/>
+            <Button DockPanel.Dock="Right" Content="Apply" Width="86" Margin="0,0,8,0" Click="OnApply" Style="{StaticResource AccentButton}"/>
         </DockPanel>
     </Grid>
 </Window>

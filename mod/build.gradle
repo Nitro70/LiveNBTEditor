@@ -19,7 +19,7 @@ repositories {
     maven { name = 'FabricMaven'; url = 'https://maven.fabricmc.net/' }
 }
 
-// MC 26.1+ is unobfuscated (official names, no remap). No mod loader — this jar is a plain -javaagent,
+// MC 26.1+ is unobfuscated (official names, no remap). No mod loader: this jar is a plain -javaagent,
 // so Unimined only provides the Minecraft compile classpath (no fabric{} block).
 unimined.minecraft {
     version project.minecraft_version
@@ -41,7 +41,7 @@ dependencies {
     compileOnly 'com.google.code.gson:gson:2.11.0'
     testImplementation 'com.google.code.gson:gson:2.11.0'
 
-    // ALL unit tests depend on this line for MC classes on the test classpath — do NOT remove it.
+    // ALL unit tests depend on this line for MC classes on the test classpath. Do NOT remove it.
     testImplementation files(sourceSets.main.compileClasspath)
     testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
@@ -51,8 +51,16 @@ test {
     useJUnitPlatform()
 }
 
+// The agent reports its own version in hello/info; bake mod_version into a resource.
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('dev/nitro/livenbt/agent-version.properties') {
+        expand(version: project.version)
+    }
+}
+
 // Shadow's relocation remapper (ASM) can't READ Java-25 bytecode (major 69) and it re-writes our own
-// classes during relocation — so emit Java-21 bytecode. Runs fine on the Java-25 JVM.
+// classes during relocation, so emit Java-21 bytecode. Runs fine on the Java-25 JVM.
 tasks.withType(JavaCompile).configureEach {
     it.options.encoding = "UTF-8"
     it.options.release = 21

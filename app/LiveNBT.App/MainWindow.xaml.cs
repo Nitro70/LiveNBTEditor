@@ -1,660 +1,852 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 using LiveNBT.App.Services;
+using LiveNBT.App.Shell;
 using LiveNBT.App.ViewModels;
-using LiveNBT.Protocol;
+using LiveNBT.App.Views;
 
 namespace LiveNBT.App;
 
+/// <summary>
+/// The shell: a sidebar built from <see cref="ShellPages.All"/>, a page host with transitions,
+/// the connection card, status bar, toasts and the command palette. Page content lives in the
+/// pages; the tree editor and all its hotkeys are in <see cref="EditorPage"/>.
+/// </summary>
 public partial class MainWindow : Window
 {
+    private const double SidebarWide = 244;
+    private const double SidebarCompact = 58;
+
     private readonly MainViewModel _vm = new();
-    private readonly DispatcherTimer _pollTimer = new() { Interval = TimeSpan.FromSeconds(2) };
-    private readonly SettingsStore _settingsStore = new();
-    private readonly AppSettings _settings;
+    private readonly Dictionary<string, FrameworkElement> _hosts = [];
+    private readonly Dictionary<string, FrameworkElement> _content = [];
+    private readonly Dictionary<string, RadioButton> _navButtons = [];
+    private readonly List<FrameworkElement> _groupHeaders = [];
+    private readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    private readonly StatusDot _cardDot, _compactDot, _statusDot;
+    private int _tickCount;
+    private int _navPageCount = -1;
+    private string? _current;
+    private ConnectionPhase _lastPhase;
+    private bool _compact;
+    /// <summary>Window narrower than 1000 px: the sidebar drops to icons on its own (NavigationView's compact mode).</summary>
+    private bool _narrow;
+    /// <summary>The user expanded the sidebar while the window is narrow (this session only).</summary>
+    private bool _expandedWhileNarrow;
+    /// <summary>Window shorter than 600 px: the connection card hides its secondary lines.</summary>
+    private bool _short;
 
     public MainWindow()
     {
         InitializeComponent();
         WindowTheming.UseDarkTitleBar(this);
         DataContext = _vm;
-        _settings = _settingsStore.Load();
         ApplyWindowBounds();
-        if (_settings.TreeFontSize is >= 8 and <= 32) Tree.FontSize = _settings.TreeFontSize;
-        _vm.AutoReconnect = _settings.AutoReconnect;
+        _vm.AutoReconnect = Settings.AutoReconnect;
+        _vm.RememberedRoots = Settings.LastRoots ??= [];
+        _vm.FixTokenRequested += () => OnUi(() =>
+        {
+            Notify.Show("Paste the game's current access key (token) into the profile, or use Detect on the Connection page.", NotifyKind.Info);
+            ProfilesDialog.Edit(_vm, this);
+            if (_vm.SelectedProfile is not null) _ = ShellActivity.Run(() => _vm.ConnectAsync());
+        });
+
+        _cardDot = new StatusDot(CardDot, CardRing);
+        _compactDot = new StatusDot(CompactDot, CompactRing);
+        _statusDot = new StatusDot(StatusDotShape);
+
+        Toasts.Attach();
+        Palette.SetSource(BuildCommands);
+        Palette.Ran += cmd => Settings.RecentCommands = CommandHistory.Push(Settings.RecentCommands, cmd.Id);
+
+        ShellPages.NavigateRequested += key => OnUi(() => _ = NavigateAsync(key));
+        ShellPages.OpenInEditorRequested += (root, path) => OnUi(() => _ = OpenInEditorAsync(root, path));
+        ShellActivity.Changed += UpdateProgress;
+        AppPreferences.Changed += OnPreferenceChanged;
+        Motion.EnabledChanged += UpdateProgress;
+
         _vm.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName == nameof(MainViewModel.TreeRoot))
-                Tree.ItemsSource = _vm.TreeRoot is null ? null : new[] { _vm.TreeRoot };
+            switch (e.PropertyName)
+            {
+                case nameof(MainViewModel.IsConnected):
+                case nameof(MainViewModel.SelectedProfile):
+                    _vm.RefreshPhase();
+                    break;
+                case nameof(MainViewModel.Status):
+                    _vm.RefreshPhase();
+                    Motion.FadeIn(StatusText, Motion.NormalMs, offsetY: 3);
+                    break;
+                case nameof(MainViewModel.Phase):
+                    OnPhaseChanged();
+                    break;
+                case nameof(MainViewModel.SessionTitle):
+                case nameof(MainViewModel.TreeRoot):
+                    UpdateTitle();
+                    break;
+            }
+            UpdateCard();
         };
-        _pollTimer.Tick += async (_, _) => await _vm.RefreshTreeAsync();
-        _pollTimer.Start();
+        _vm.Activity.CollectionChanged += (_, _) => ActivityEmpty.Visibility = _vm.Activity.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        _tick.Tick += (_, _) => OnTick();
+
+        BuildNav();
+        SetCompact(Settings.SidebarCollapsed, animate: false);
+        SizeChanged += (_, e) => OnWindowSizeChanged(e.NewSize);
+        UpdateCard();
+        UpdateStatusBar();
+
         Loaded += async (_, _) =>
         {
-            Profile? last = _vm.Profiles.FirstOrDefault(p => p.Name == _settings.LastProfile)
+            if (ShellPages.All.Count != _navPageCount) BuildNav();   // a page registered late still shows up
+            _tick.Start();
+            await NavigateAsync(StartPageKey(), animate: false);
+            if (ScreenshotMode) return;
+            Profile? last = _vm.Profiles.FirstOrDefault(p => p.Name == Settings.LastProfile)
                             ?? _vm.Profiles.FirstOrDefault();
             if (last is not null) _vm.SelectedProfile = last;
-            if (_settings.AutoConnect && _vm.SelectedProfile is not null) await _vm.ConnectAsync();
+            // A4: the game usually is not up yet when the app starts; wait for it instead of failing once
+            if (Settings.AutoConnect && _vm.SelectedProfile is not null)
+                await ShellActivity.Run(() => _vm.ConnectAsync(waitIfUnavailable: true));
         };
     }
+
+    /// <summary>Screenshot runs never auto-connect from user settings or save anything.</summary>
+    internal bool ScreenshotMode { get; init; }
+
+    internal MainViewModel Vm => _vm;
+
+    private static AppSettings Settings => AppPreferences.Current;
+
+    private static void OnUi(Action action)
+    {
+        var d = Application.Current?.Dispatcher;
+        if (d is null || d.CheckAccess()) action();
+        else d.BeginInvoke(action);
+    }
+
+    // ================= window bounds / settings =================
 
     /// <summary>Restore the saved size/position, but never place the window off every screen.</summary>
     private void ApplyWindowBounds()
     {
-        if (_settings.WindowWidth >= 400 && _settings.WindowHeight >= 300)
+        if (Settings.WindowWidth >= 400 && Settings.WindowHeight >= 300)
         {
-            Width = _settings.WindowWidth;
-            Height = _settings.WindowHeight;
+            Width = Settings.WindowWidth;
+            Height = Settings.WindowHeight;
         }
         double vLeft = SystemParameters.VirtualScreenLeft, vTop = SystemParameters.VirtualScreenTop;
-        if (!double.IsNaN(_settings.WindowLeft) && !double.IsNaN(_settings.WindowTop) &&
-            _settings.WindowLeft >= vLeft - 8 && _settings.WindowTop >= vTop - 8 &&
-            _settings.WindowLeft < vLeft + SystemParameters.VirtualScreenWidth - 60 &&
-            _settings.WindowTop < vTop + SystemParameters.VirtualScreenHeight - 60)
+        if (!double.IsNaN(Settings.WindowLeft) && !double.IsNaN(Settings.WindowTop) &&
+            Settings.WindowLeft >= vLeft - 8 && Settings.WindowTop >= vTop - 8 &&
+            Settings.WindowLeft < vLeft + SystemParameters.VirtualScreenWidth - 60 &&
+            Settings.WindowTop < vTop + SystemParameters.VirtualScreenHeight - 60)
         {
             WindowStartupLocation = WindowStartupLocation.Manual;
-            Left = _settings.WindowLeft;
-            Top = _settings.WindowTop;
+            Left = Settings.WindowLeft;
+            Top = Settings.WindowTop;
         }
-        if (_settings.WindowMaximized) WindowState = WindowState.Maximized;
+        else WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        if (Settings.WindowMaximized) WindowState = WindowState.Maximized;
     }
 
     private void SaveSettings()
     {
-        _settings.WindowMaximized = WindowState == WindowState.Maximized;
+        if (!AppPreferences.PersistEnabled) return;
+        Settings.WindowMaximized = WindowState == WindowState.Maximized;
         Rect bounds = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
-        _settings.WindowWidth = bounds.Width;
-        _settings.WindowHeight = bounds.Height;
-        _settings.WindowLeft = bounds.Left;
-        _settings.WindowTop = bounds.Top;
-        _settings.LastProfile = _vm.SelectedProfile?.Name;
-        _settings.AutoReconnect = _vm.AutoReconnect;
-        try { _settingsStore.Save(_settings); } catch { /* settings are never worth blocking exit */ }
+        Settings.WindowWidth = bounds.Width;
+        Settings.WindowHeight = bounds.Height;
+        Settings.WindowLeft = bounds.Left;
+        Settings.WindowTop = bounds.Top;
+        Settings.LastProfile = _vm.SelectedProfile?.Name;
+        Settings.AutoReconnect = _vm.AutoReconnect;
+        if (_current is not null) Settings.LastPage = _current;
+        AppPreferences.Save();
     }
 
     private async void OnWindowClosing(object sender, System.ComponentModel.CancelEventArgs e)
     {
         SaveSettings();
+        Toasts.Detach();
         await _vm.DisconnectAsync();
     }
 
-    private async void OnWindowKeyDown(object sender, KeyEventArgs e)
+    private void OnPreferenceChanged(string name)
     {
-        if (e.Key == Key.F5)
-        {
-            e.Handled = true;
-            await _vm.RefreshTreeAsync();
-            if (_vm.IsConnected) _vm.Status = "Refreshed";
-            return;
-        }
-        if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
-        {
-            e.Handled = true;
-            FilterBox.Focus();
-            FilterBox.SelectAll();
-            return;
-        }
-        if (e.Key == Key.I && Keyboard.Modifiers == ModifierKeys.Control)
-        {
-            e.Handled = true;
-            OnOpenInventory(sender, new RoutedEventArgs());
-            return;
-        }
-        if (e.Key == Key.F1)
-        {
-            e.Handled = true;
-            OnOpenHelp(sender, new RoutedEventArgs());
-            return;
-        }
+        if (name == nameof(AppSettings.SidebarCollapsed) && EffectiveCompact != _compact)
+            SetCompact(EffectiveCompact, animate: true);
+        if (name == nameof(AppSettings.AutoReconnect)) _vm.AutoReconnect = Settings.AutoReconnect;
+    }
 
-        // ===== ease-of-use hotkeys (NBT Studio parity). The guard below is load-bearing:
-        // PreviewKeyDown fires before TextBox KeyDown, so never intercept while typing
-        // (inline editor Enter/Esc, filter box, dialog boxes). =====
-        if (Keyboard.FocusedElement is System.Windows.Controls.Primitives.TextBoxBase) return;
+    private string StartPageKey()
+    {
+        string want = Settings.StartPage == "last" ? Settings.LastPage ?? "editor" : Settings.StartPage;
+        return ShellPages.All.Any(p => p.Key == want) ? want : "editor";
+    }
 
+    // ================= keyboard =================
+
+    private void OnWindowKeyDown(object sender, KeyEventArgs e)
+    {
+        Key key = e.Key == Key.System ? e.SystemKey : e.Key;
         ModifierKeys mods = Keyboard.Modifiers;
-        // window-wide: undo / redo / deep find
-        if (e.Key == Key.Z && mods == ModifierKeys.Control)
+        bool paletteChord = (key == Key.K && mods == ModifierKeys.Control) ||
+                            (key == Key.P && mods == (ModifierKeys.Control | ModifierKeys.Shift));
+
+        // the palette owns the keyboard while it is open (its box handles arrows, Enter, Esc)
+        if (Palette.IsOpen)
         {
-            e.Handled = true;
-            await _vm.UndoAsync();
+            if (paletteChord) { e.Handled = true; Palette.Close(); }
             return;
         }
-        if ((e.Key == Key.Z && mods == (ModifierKeys.Control | ModifierKeys.Shift)) ||
-            (e.Key == Key.Y && mods == ModifierKeys.Control))
+        if (paletteChord) { e.Handled = true; OpenPalette(); return; }
+
+        if (mods == ModifierKeys.Control)
         {
-            e.Handled = true;
-            await _vm.RedoAsync();
-            return;
-        }
-        if (e.Key == Key.F && mods == (ModifierKeys.Control | ModifierKeys.Shift))
-        {
-            e.Handled = true;
-            OpenFindWindow();
-            return;
-        }
-
-        // the rest act on the selected tree row, and only while the tree owns keyboard focus —
-        // otherwise Space/Enter/Del would be stolen from buttons and combo boxes
-        if (!Tree.IsKeyboardFocusWithin || SelectedNode is not { } node) return;
-        Key key = e.Key == Key.System ? e.SystemKey : e.Key;   // Alt combos arrive as Key.System
-
-        switch (key, mods)
-        {
-            case (Key.Enter, ModifierKeys.None):
-            case (Key.E, ModifierKeys.Control):
-                e.Handled = true;
-                if (node.CanEdit) node.IsEditing = true;
-                break;
-            case (Key.E, ModifierKeys.Control | ModifierKeys.Shift):
-                e.Handled = true;
-                OpenEditSnbt(node);
-                break;
-            case (Key.F2, ModifierKeys.None):
-                e.Handled = true;
-                OpenRename(node);
-                break;
-            case (Key.Delete, ModifierKeys.None):
-                e.Handled = true;
-                await DeleteWithSelectionAsync(node, confirm: true);
-                break;
-            case (Key.C, ModifierKeys.Control):
-                e.Handled = true;
-                CopyNodeSnbt(node);
-                break;
-            case (Key.C, ModifierKeys.Control | ModifierKeys.Shift):
-                e.Handled = true;
-                CopyNodePath(node);
-                break;
-            case (Key.X, ModifierKeys.Control):
-                e.Handled = true;
-                await CutNodeAsync(node);
-                break;
-            case (Key.V, ModifierKeys.Control):
-                e.Handled = true;
-                await PasteIntoAsync(node);
-                break;
-            case (Key.D, ModifierKeys.Control):
-                e.Handled = true;
-                await _vm.DuplicateAsync(node);
-                break;
-            case (Key.Space, ModifierKeys.None):
-                e.Handled = true;
-                if (node.Children is not null) node.IsExpanded = !node.IsExpanded;
-                break;
-            case (Key.Space, ModifierKeys.Control):
-                e.Handled = true;
-                ExpandAllUnder(node);
-                break;
-            case (Key.Up, ModifierKeys.Control):
-                e.Handled = true;
-                if (node.Parent is { } parent) SelectNode(parent);
-                break;
-            case (Key.Up, ModifierKeys.Alt):
-                e.Handled = true;
-                await MoveSelectedAsync(node, -1);
-                break;
-            case (Key.Down, ModifierKeys.Alt):
-                e.Handled = true;
-                await MoveSelectedAsync(node, +1);
-                break;
-        }
-    }
-
-    private NodeViewModel? SelectedNode => Tree.SelectedItem as NodeViewModel;
-
-    private async void OnAttach(object sender, RoutedEventArgs e) => await _vm.AttachAndConnectAsync();
-    private async void OnConnect(object sender, RoutedEventArgs e) => await _vm.ConnectAsync();
-    private async void OnDisconnect(object sender, RoutedEventArgs e) => await _vm.DisconnectAsync();
-    private async void OnLoadRoot(object sender, RoutedEventArgs e) => await _vm.LoadRootAsync();
-    private async void OnRefreshRoots(object sender, RoutedEventArgs e)
-    {
-        await _vm.RefreshRootsAsync();
-        await _vm.LoadRegistryAsync();
-    }
-
-    // MenuItems inherit the placement target's DataContext, so one cast covers
-    // both direct senders and context-menu items.
-    private static NodeViewModel? NodeOf(object sender) =>
-        (sender as FrameworkElement)?.DataContext as NodeViewModel;
-
-    private void OnNodeDoubleClick(object sender, MouseButtonEventArgs e)
-    {
-        if (e.ClickCount == 2 && NodeOf(sender) is { CanEdit: true } node)
-        {
-            node.IsEditing = true;
-            e.Handled = true;
-        }
-    }
-
-    private void OnEditMenu(object sender, RoutedEventArgs e)
-    {
-        if (NodeOf(sender) is { CanEdit: true } node) node.IsEditing = true;
-    }
-
-    private void OnEditorIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
-    {
-        if (e.NewValue is true && sender is TextBox box &&
-            box.DataContext is NodeViewModel { IsEditing: true } node)
-        {
-            box.Text = node.ValueText;
-            box.SelectAll();
-            box.Focus();
-        }
-    }
-
-    private async void OnEditorKeyDown(object sender, KeyEventArgs e)
-    {
-        if (sender is not TextBox box || box.DataContext is not NodeViewModel node) return;
-        if (e.Key == Key.Enter)
-        {
-            bool ok = await _vm.CommitEditAsync(node, box.Text);
-            if (ok) node.IsEditing = false;
-            ScheduleFlashClear(node);
-        }
-        else if (e.Key == Key.Escape)
-        {
-            node.IsEditing = false;
-        }
-    }
-
-    private void OnEditorLostFocus(object sender, RoutedEventArgs e)
-    {
-        if (sender is TextBox { DataContext: NodeViewModel node }) node.IsEditing = false;
-    }
-
-    private static void ScheduleFlashClear(NodeViewModel node)
-    {
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
-        timer.Tick += (_, _) => { node.Flash = ""; timer.Stop(); };
-        timer.Start();
-    }
-
-    private async void OnWatchMenu(object sender, RoutedEventArgs e)
-    {
-        if (NodeOf(sender) is { } node) await _vm.ToggleWatchAsync(node);
-    }
-
-    private async void OnDeleteMenu(object sender, RoutedEventArgs e)
-    {
-        if (NodeOf(sender) is { } node) await DeleteWithSelectionAsync(node, confirm: true);
-    }
-
-    private async void OnAddMenu(object sender, RoutedEventArgs e)
-    {
-        if (NodeOf(sender) is not { } node) return;
-        if (node.Type is not (NbtType.Compound or NbtType.List))
-        {
-            _vm.Status = "Add works on compounds and lists";
-            return;
-        }
-        var dialog = new AddTagWindow { Owner = this };
-        if (dialog.ShowDialog() == true && dialog.Result is { } result)
-        {
-            if (node.Type == NbtType.Compound && result.Name.Length == 0)
+            if (key == Key.B) { e.Handled = true; ToggleSidebar(); return; }
+            if (key == Key.OemComma) { e.Handled = true; _ = NavigateAsync("settings"); return; }
+            int index = key is >= Key.D1 and <= Key.D9 ? key - Key.D1
+                      : key is >= Key.NumPad1 and <= Key.NumPad9 ? key - Key.NumPad1 : -1;
+            if (index >= 0)
             {
-                _vm.Status = "compound entries need a name";
+                e.Handled = true;
+                var pages = ShellPages.All;
+                if (index < pages.Count) _ = NavigateAsync(pages[index].Key);
                 return;
             }
-            if (node.Type == NbtType.List && result.Name.Length > 0)
-            {
-                _vm.Status = "list entries don't take a name";
-                return;
-            }
-            if (result.Name.Length > 0 && !MainViewModel.IsPathSafeName(result.Name))
-            {
-                _vm.Status = "Names with path characters (. [ ]) can't be addressed — pick another";
-                return;
-            }
-            string path = result.Name.Length == 0
-                ? node.Path
-                : node.Path.Length == 0 ? result.Name : $"{node.Path}.{result.Name}";
-            await _vm.AddAsync(node, path, result.Value);
         }
-    }
-
-    private void OnCopyPathMenu(object sender, RoutedEventArgs e)
-    {
-        try
+        if (key == Key.F1 && mods == ModifierKeys.None)
         {
-            if (NodeOf(sender) is { } node) Clipboard.SetText(node.Path);
+            e.Handled = true;
+            _ = NavigateAsync("help");
+            return;
         }
-        catch (Exception ex) { _vm.Status = $"copy failed: {ex.Message}"; }
-    }
-
-    private void OnCopySnbtMenu(object sender, RoutedEventArgs e)
-    {
-        if (NodeOf(sender) is { } node) CopyNodeSnbt(node);
-    }
-
-    private void OnFilterChanged(object sender, TextChangedEventArgs e)
-    {
-        // v1: expands top-level branches whose name matches; collapses the rest
-        if (_vm.TreeRoot is not { Children: { } kids }) return;
-        string filter = _vm.FilterText.Trim();
-        foreach (var child in kids)
-            child.IsExpanded = filter.Length > 0 &&
-                child.Name.Contains(filter, StringComparison.OrdinalIgnoreCase);
-    }
-
-    private async void OnOpenInventory(object sender, RoutedEventArgs e)
-    {
-        if (!_vm.IsConnected) { _vm.Status = "Connect first"; return; }
-
-        var players = _vm.Roots.Where(r => r.StartsWith("player:")).ToList();
-        string? playerRoot = _vm.SelectedRoot is { } sel && sel.StartsWith("player:") ? sel
-            : players.Count == 1 ? players[0] : null;
-        if (playerRoot is null)
+        // Esc dismisses toasts, but never steals it from a text box (inline edit cancel, filter clear)
+        if (key == Key.Escape && mods == ModifierKeys.None && Keyboard.FocusedElement is not TextBoxBase && ActivityPanel.IsVisible)
         {
-            _vm.Status = "Select a player in the Roots dropdown, then click Inventory";
+            e.Handled = true;
+            ToggleActivity(false);
+            return;
+        }
+        if (key == Key.Escape && mods == ModifierKeys.None && Keyboard.FocusedElement is not TextBoxBase && Toasts.DismissAll())
+        {
+            e.Handled = true;
             return;
         }
 
-        string invRoot = "inventory:" + playerRoot["player:".Length..];
-        if (_vm.ItemIds.Count == 0) await _vm.LoadRegistryAsync();
-        var invVm = new ViewModels.InventoryViewModel(_vm, invRoot, _vm.ItemIds, _vm.EnchantmentIds);
-        new InventoryWindow(invVm) { Owner = this }.Show();
+        // every pre-shell hotkey lives on the editor page and only fires while it is visible
+        if (_current == "editor" && _content.TryGetValue("editor", out var page) && page is EditorPage editor)
+            editor.HandleKey(e);
     }
 
-    private void OnEditProfiles(object sender, RoutedEventArgs e)
-    {
-        string? selectedName = _vm.SelectedProfile?.Name;
-        var dialog = new ProfilesWindow(_vm, _settings) { Owner = this };
-        if (dialog.ShowDialog() != true) return;
-        try { _settingsStore.Save(_settings); } catch { /* saved again on exit */ }
-        // the dialog rebuilt the Profiles collection — restore a sensible selection
-        _vm.SelectedProfile = _vm.Profiles.FirstOrDefault(p => p.Name == selectedName)
-                              ?? _vm.Profiles.FirstOrDefault();
-    }
+    // ================= navigation =================
 
-    // ================= ease-of-use update: clipboard / structure / navigation =================
-
-    /// <summary>Clipboard form NBT Studio round-trips: compound children as name:value, else bare.</summary>
-    private static string NamedSnbt(NodeViewModel node)
+    private void BuildNav()
     {
-        string snbt = SnbtWriter.Write(node.Node);
-        if (node.Parent?.Type != NbtType.Compound || node.Name.Length == 0) return snbt;
-        bool plain = node.Name.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '+' or '-');
-        string name = plain ? node.Name
-            : "\"" + node.Name.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
-        return name + ":" + snbt;
-    }
-
-    private void CopyNodeSnbt(NodeViewModel node)
-    {
-        try
+        NavHost.Children.Clear();
+        _navButtons.Clear();
+        _groupHeaders.Clear();
+        var pages = ShellPages.All;
+        _navPageCount = pages.Count;
+        ShellGroup? group = null;
+        for (int i = 0; i < pages.Count; i++)
         {
-            Clipboard.SetText(NamedSnbt(node));
-            _vm.Status = $"Copied {(node.Path.Length == 0 ? node.Root : node.Path)}";
-        }
-        catch (Exception ex) { _vm.Status = $"copy failed: {ex.Message}"; }
-    }
-
-    private void CopyNodePath(NodeViewModel node)
-    {
-        try
-        {
-            Clipboard.SetText(node.Path);
-            _vm.Status = "Copied path";
-        }
-        catch (Exception ex) { _vm.Status = $"copy failed: {ex.Message}"; }
-    }
-
-    private async Task CutNodeAsync(NodeViewModel node)
-    {
-        if (!node.CanDelete) { _vm.Status = "Can't cut here"; return; }
-        try { Clipboard.SetText(NamedSnbt(node)); }
-        catch (Exception ex) { _vm.Status = $"cut failed: {ex.Message}"; return; }
-        string name = node.Name;
-        // no confirm on cut (matches NBT Studio) — the data is on the clipboard
-        if (await DeleteWithSelectionAsync(node, confirm: false))
-            _vm.Status = $"Cut {name} (on clipboard)";
-    }
-
-    private async Task PasteIntoAsync(NodeViewModel node)
-    {
-        string text;
-        try { text = Clipboard.GetText(); }
-        catch (Exception ex) { _vm.Status = $"paste failed: {ex.Message}"; return; }
-        await _vm.PasteSnbtAsync(node, text);
-    }
-
-    /// <summary>Delete, then keep the selection near the hole (next sibling → clamped → parent).</summary>
-    private async Task<bool> DeleteWithSelectionAsync(NodeViewModel node, bool confirm)
-    {
-        if (!node.CanDelete) { _vm.Status = "Can't delete here"; return false; }
-        if (confirm && MessageBox.Show($"Delete {node.Path}?", "LiveNBT", MessageBoxButton.YesNo) != MessageBoxResult.Yes)
-            return false;
-        NodeViewModel? parent = node.Parent;
-        int index = node.IndexInParent;
-        if (!await _vm.DeleteAsync(node)) return false;
-        if (parent?.Children is { Count: > 0 } kids) SelectNode(kids[Math.Clamp(index, 0, kids.Count - 1)]);
-        else if (parent is not null) SelectNode(parent);
-        return true;
-    }
-
-    private async Task MoveSelectedAsync(NodeViewModel node, int delta)
-    {
-        NodeViewModel? parent = node.Parent;
-        int j = await _vm.MoveElementAsync(node, delta);
-        if (j >= 0 && parent?.Children is { } kids && j < kids.Count) SelectNode(kids[j]);
-    }
-
-    /// <summary>Bulk expand, capped — silent expansion (no per-node refresh), the poll keeps it fresh.</summary>
-    private void ExpandAllUnder(NodeViewModel node)
-    {
-        const int cap = 400;
-        int expanded = 0;
-        var queue = new Queue<NodeViewModel>();
-        queue.Enqueue(node);
-        while (queue.Count > 0 && expanded < cap)
-        {
-            NodeViewModel n = queue.Dequeue();
-            if (n.Children is null) continue;
-            if (!n.IsExpanded) { n.ExpandSilently(); expanded++; }
-            foreach (var child in n.Children) queue.Enqueue(child);
-        }
-        _vm.Status = queue.Count > 0
-            ? $"Expanded {expanded} branches (capped — expand deeper branches manually)"
-            : $"Expanded {expanded} branches";
-    }
-
-    // ----- selection / navigation plumbing -----
-
-    private void SelectNode(NodeViewModel node)
-    {
-        node.IsSelected = true;
-        // container generation is async; bring it into view once layout has caught up
-        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
-        {
-            if (ContainerFor(node) is { } item)
+            ShellPageInfo info = pages[i];
+            if (info.Group != group)
             {
-                item.BringIntoView();
-                item.Focus();
+                group = info.Group;
+                var header = new Grid { Height = group == pages[0].Group ? 30 : 34 };
+                header.Children.Add(new TextBlock
+                {
+                    Text = group.ToString()!.ToUpperInvariant(),
+                    Style = (Style)FindResource("NavGroupHeader"),
+                    VerticalAlignment = VerticalAlignment.Bottom,
+                    Margin = new Thickness(18, 0, 0, 5),
+                });
+                header.Children.Add(new Border
+                {
+                    Height = 1, Background = (Brush)FindResource("BorderSubtleBrush"), Margin = new Thickness(14, 0, 14, 0),
+                    VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed,
+                });
+                _groupHeaders.Add(header);
+                NavHost.Children.Add(header);
             }
+            string keys = i < 9 ? $"Ctrl+{i + 1}" : "";
+            var button = new RadioButton
+            {
+                Style = (Style)FindResource("NavItem"),
+                DataContext = info,
+                Tag = keys,
+                GroupName = "ShellNav",
+                ToolTip = Tip.Build(info.Title, keys.Length > 0 ? keys : null, info.Tooltip),
+            };
+            ToolTipService.SetInitialShowDelay(button, 500);
+            ToolTipService.SetPlacement(button, PlacementMode.Right);
+            string key = info.Key;
+            button.Click += (_, _) => _ = NavigateAsync(key);
+            _navButtons[key] = button;
+            NavHost.Children.Add(button);
+        }
+        ApplyCompactToHeaders();
+        if (_current is not null && _navButtons.TryGetValue(_current, out var current))
+        {
+            current.IsChecked = true;
+            MovePill(current, animate: false);
+        }
+    }
+
+    /// <summary>Show a page by key. Unknown keys toast instead of throwing.</summary>
+    internal async Task NavigateAsync(string key, bool animate = true)
+    {
+        ShellPageInfo? info = ShellPages.All.FirstOrDefault(p => p.Key == key);
+        if (info is null) { Notify.Show($"That page isn't available in this build ({key}).", NotifyKind.Warning); return; }
+        if (Palette.IsOpen) Palette.Close(restoreFocus: false);
+        if (key == _current)
+        {
+            if (_navButtons.TryGetValue(key, out var same)) same.IsChecked = true;
+            return;
+        }
+
+        string? previous = _current;
+        if (previous is not null && _content.TryGetValue(previous, out var oldPage) && oldPage is IShellPage oldShell)
+        {
+            try { oldShell.OnNavigatedFrom(); }
+            catch (Exception ex) { Notify.Show($"{previous}: {ex.Message}", NotifyKind.Error); }
+        }
+
+        FrameworkElement host = HostFor(info);
+        bool focusWasInPage = previous is not null && _hosts.TryGetValue(previous, out var oldHost) && oldHost.IsKeyboardFocusWithin;
+        foreach (var (k, h) in _hosts) if (k != key) h.Visibility = Visibility.Collapsed;
+        host.Visibility = Visibility.Visible;
+        if (animate) Motion.FadeIn(host, Motion.NormalMs, offsetY: 10);
+        else Motion.FadeIn(host, 0);
+
+        _current = key;
+        Settings.LastPage = key;
+        UpdateTitle();
+        if (_navButtons.TryGetValue(key, out var button))
+        {
+            button.IsChecked = true;
+            MovePill(button, animate);
+            button.BringIntoView();
+        }
+        if (focusWasInPage || Keyboard.FocusedElement is null)
+            _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+            {
+                if (_content.TryGetValue(key, out var c) && c is EditorPage ep) ep.FocusTree();
+                else host.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
+            });
+
+        if (_content.TryGetValue(key, out var page) && page is IShellPage shellPage)
+        {
+            try { await shellPage.OnNavigatedToAsync(); }
+            catch (Exception ex) { Notify.Show($"{info.Title}: {ex.Message}", NotifyKind.Error); }
+        }
+    }
+
+    /// <summary>The page's host element, created on first visit: the page itself when it fills the
+    /// viewport, otherwise the page inside a vertical scroller with standard margins.</summary>
+    private FrameworkElement HostFor(ShellPageInfo info)
+    {
+        if (_hosts.TryGetValue(info.Key, out var existing)) return existing;
+        FrameworkElement page;
+        try { page = info.Create(_vm); }
+        catch (Exception ex) { page = ErrorPage(info, ex); }
+        _content[info.Key] = page;
+        FrameworkElement host = ShellPage.GetFillsViewport(page)
+            ? page
+            : new ScrollViewer
+            {
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                Focusable = false,
+                Content = new Border { Padding = new Thickness(28, 22, 28, 28), Child = page },
+            };
+        _hosts[info.Key] = host;
+        PageHost.Children.Add(host);
+        return host;
+    }
+
+    private static FrameworkElement ErrorPage(ShellPageInfo info, Exception ex)
+    {
+        var panel = new StackPanel { Margin = new Thickness(8) };
+        panel.Children.Add(new TextBlock { Text = info.Title, Style = (Style)Application.Current.FindResource("PageTitle") });
+        panel.Children.Add(new TextBlock
+        {
+            Text = "This page couldn't be opened: " + ex.Message, Style = (Style)Application.Current.FindResource("PageSubtitle"),
         });
+        return panel;
     }
 
-    /// <summary>Walk the ItemContainerGenerator chain root→node to find the TreeViewItem.</summary>
-    private TreeViewItem? ContainerFor(NodeViewModel node)
+    /// <summary>Slide the accent pill to the selected item, with a short stretch on the way (NavigationView).</summary>
+    private void MovePill(RadioButton target, bool animate)
     {
-        var chain = new List<NodeViewModel>();
-        for (NodeViewModel? n = node; n is not null; n = n.Parent) chain.Add(n);
-        chain.Reverse();
-        ItemsControl parent = Tree;
-        foreach (var vm in chain)
+        void Place()
         {
-            parent.UpdateLayout();
-            if (parent.ItemContainerGenerator.ContainerFromItem(vm) is not TreeViewItem item) return null;
-            parent = item;
+            if (target.ActualHeight <= 0) return;
+            double y = target.TranslatePoint(new Point(0, 0), NavHost).Y + (target.ActualHeight - NavPill.Height) / 2;
+            var t = Motion.TransformOf<TranslateTransform>(NavPill);
+            bool first = NavPill.Opacity < 0.5;
+            NavPill.Opacity = 1;
+            if (!animate || first || !Motion.Enabled) { Motion.Snap(t, TranslateTransform.YProperty, y); return; }
+            Motion.To(t, TranslateTransform.YProperty, y, Motion.SlowMs);
+            var s = Motion.TransformOf<ScaleTransform>(NavPill, center: true);
+            Motion.To(s, ScaleTransform.ScaleYProperty, 1, Motion.SlowMs, from: 1.7);
         }
-        return parent as TreeViewItem;
+        if (target.ActualHeight > 0) Place();
+        else Dispatcher.BeginInvoke(DispatcherPriority.Loaded, Place);
     }
 
-    /// <summary>Expand ancestors down to a data path, then select it (find results, watch jumps).</summary>
-    private void JumpToPath(string root, string path)
+    internal async Task OpenInEditorAsync(string root, string? path)
     {
-        if (_vm.TreeRoot is not { } tree || tree.Root != root)
-        {
-            _vm.Status = $"Load {root} first to jump to results";
-            return;
-        }
-        NodeViewModel current = tree;
-        tree.IsExpanded = true;
-        while (current.Path != path && current.Children is not null)
-        {
-            NodeViewModel? next = current.Children.FirstOrDefault(c =>
-                path == c.Path ||
-                path.StartsWith(c.Path + ".", StringComparison.Ordinal) ||
-                path.StartsWith(c.Path + "[", StringComparison.Ordinal));
-            if (next is null) break;
-            if (next.Path != path) next.IsExpanded = true;   // materializes children
-            current = next;
-        }
-        if (current.Path == path) SelectNode(current);
-        else _vm.Status = $"Path not found (it may have changed): {path}";
+        await NavigateAsync("editor");
+        if (_content.TryGetValue("editor", out var page) && page is EditorPage editor) await editor.OpenAsync(root, path);
     }
 
-    // ----- new context-menu handlers -----
-
-    private async void OnQuickAddMenu(object sender, RoutedEventArgs e)
+    private EditorPage? Editor
     {
-        if (NodeOf(sender) is not { } node || (sender as MenuItem)?.Tag is not string wire) return;
-        NbtType type = NbtTypes.FromWire(wire);
-        NbtNode value = type switch
+        get
         {
-            NbtType.Compound => new NbtNode(type) { Children = [] },
-            NbtType.List => new NbtNode(type) { Items = [] },
-            NbtType.String => new NbtNode(type) { Scalar = "" },
-            _ => new NbtNode(type) { Scalar = "0" },
+            if (!_content.ContainsKey("editor") && ShellPages.All.FirstOrDefault(p => p.Key == "editor") is { } info) HostFor(info);
+            return _content.TryGetValue("editor", out var p) ? p as EditorPage : null;
+        }
+    }
+
+    // ================= sidebar collapse =================
+
+    private void OnToggleSidebar(object sender, RoutedEventArgs e) => ToggleSidebar();
+
+    private bool EffectiveCompact => Settings.SidebarCollapsed || (_narrow && !_expandedWhileNarrow);
+
+    internal void ToggleSidebar()
+    {
+        if (_narrow)
+        {
+            // narrow window: expanding is a session override, collapsing goes back to automatic
+            _expandedWhileNarrow = EffectiveCompact;
+            if (_expandedWhileNarrow && Settings.SidebarCollapsed)
+                AppPreferences.Set(nameof(AppSettings.SidebarCollapsed), s => s.SidebarCollapsed = false);
+        }
+        else
+        {
+            bool next = !Settings.SidebarCollapsed;
+            AppPreferences.Set(nameof(AppSettings.SidebarCollapsed), s => s.SidebarCollapsed = next);
+        }
+        SetCompact(EffectiveCompact, animate: true);
+    }
+
+    private void OnWindowSizeChanged(Size size)
+    {
+        bool narrow = size.Width < 1000;
+        if (narrow != _narrow)
+        {
+            _narrow = narrow;
+            _expandedWhileNarrow = false;
+            if (EffectiveCompact != _compact) SetCompact(EffectiveCompact, animate: IsLoaded);
+        }
+        bool shortWindow = size.Height < 600;
+        if (shortWindow != _short)
+        {
+            _short = shortWindow;
+            UpdateCard();
+        }
+    }
+
+    private void SetCompact(bool compact, bool animate)
+    {
+        _compact = compact;
+        ShellNav.SetCompact(Sidebar, compact);
+        Visibility full = compact ? Visibility.Collapsed : Visibility.Visible;
+        Brand.Visibility = full;
+        SearchLabel.Visibility = full;
+        SearchKeycap.Visibility = full;
+        CardFull.Visibility = full;
+        CardCompact.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
+        ConnCard.Padding = compact ? new Thickness(2) : new Thickness(12, 10, 12, 12);
+        ConnCard.Margin = compact ? new Thickness(8, 0, 8, 8) : new Thickness(10, 0, 10, 8);
+        SearchButton.Margin = compact ? new Thickness(8, 2, 8, 10) : new Thickness(10, 2, 10, 10);
+        SearchButton.HorizontalContentAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
+        Tip.SetText(CollapseButton, compact ? "Expand the sidebar" : "Collapse the sidebar");
+        ApplyCompactToHeaders();
+        // icons-only rail: no visible scroll bar eating its width (the wheel still scrolls)
+        NavScroll.VerticalScrollBarVisibility = compact ? ScrollBarVisibility.Hidden : ScrollBarVisibility.Auto;
+        double width = compact ? SidebarCompact : SidebarWide;
+        if (animate) Motion.To(Sidebar, WidthProperty, width, Motion.SlowMs);
+        else Motion.Snap(Sidebar, WidthProperty, width);
+        if (_current is not null && _navButtons.TryGetValue(_current, out var b))
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => MovePill(b, animate: false));
+    }
+
+    private void ApplyCompactToHeaders()
+    {
+        foreach (var header in _groupHeaders.OfType<Grid>())
+        {
+            header.Children[0].Visibility = _compact ? Visibility.Collapsed : Visibility.Visible;
+            header.Children[1].Visibility = _compact ? Visibility.Visible : Visibility.Collapsed;
+            header.Height = _compact ? 14 : header == _groupHeaders.FirstOrDefault() ? 30 : 34;
+        }
+    }
+
+    // ================= connection card / status bar =================
+
+    private void OnTick()
+    {
+        _tickCount++;
+        _vm.RefreshPhase();
+        if (_tickCount % 4 == 0) UpdateStatusBar();
+        // the roots poll doubles as the latency ping; it is the fallback for joins and leaves (A10),
+        // so it runs every 2 s unless the agent pushes roots itself (then every 5 s)
+        if (_tickCount % (_vm.HasRootsPush ? 20 : 8) == 0 && _vm.IsConnected) _ = _vm.PingAsync();
+    }
+
+    /// <summary>C2: the title (and so the taskbar) says what is open: "LiveNBT, Steve in New World".</summary>
+    private void UpdateTitle()
+    {
+        string? page = _current is { } k && k != "editor" ? ShellPages.All.FirstOrDefault(p => p.Key == k)?.Title : null;
+        string head = _vm.SessionTitle is { } s ? $"LiveNBT, {s}" : "LiveNBT";
+        Title = page is null ? head : $"{head}  ·  {page}";
+    }
+
+    private void OnPhaseChanged()
+    {
+        ConnectionPhase phase = _vm.Phase;
+        ConnectionPhase before = _lastPhase;
+        _lastPhase = phase;
+        _cardDot.Show(phase);
+        _compactDot.Show(phase);
+        _statusDot.Show(phase);
+        UpdateStatusBar();
+        UpdateTitle();
+        if (ScreenshotMode && phase != ConnectionPhase.Connected) return;
+        switch (before, phase)
+        {
+            case (not ConnectionPhase.Connected, ConnectionPhase.Connected):
+                Notify.Show($"Connected to {_vm.WorldName ?? _vm.ServerTitle}", NotifyKind.Success);
+                if (_vm.VersionWarning is { } warn) Notify.Show(warn, NotifyKind.Warning);
+                _ = _vm.PingAsync();
+                break;
+            case (ConnectionPhase.Connected, ConnectionPhase.Reconnecting):
+                Notify.Show("Connection lost. Reconnecting…", NotifyKind.Warning);
+                break;
+            case (ConnectionPhase.Connected or ConnectionPhase.Reconnecting, ConnectionPhase.Waiting):
+                Notify.Show("The world was closed. LiveNBT connects again when it is open.", NotifyKind.Info);
+                break;
+            case (not ConnectionPhase.WaitingForWorld, ConnectionPhase.WaitingForWorld):
+                Notify.Show(_vm.PhaseDetail ?? "LiveNBT is loaded. It connects by itself when a world is open.", NotifyKind.Info,
+                    "Cancel", () => _vm.CancelWaitForWorld());
+                break;
+            case (_, ConnectionPhase.AuthFailed):
+                Notify.Show(_vm.Status, NotifyKind.Error, "Fix token", () => _ = ShellActivity.Run(_vm.FixTokenAsync));
+                break;
+            case (ConnectionPhase.Connected, ConnectionPhase.Disconnected):
+                // a drop goes Disconnected for a moment before the reconnect timer starts: decide after it settles
+                Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+                {
+                    if (_vm.Phase == ConnectionPhase.Reconnecting) Notify.Show("Connection lost. Reconnecting…", NotifyKind.Warning);
+                    else if (_vm.Phase == ConnectionPhase.Disconnected && _vm.Status != "Disconnected")
+                        Notify.Show(_vm.Status, NotifyKind.Warning);
+                    else if (_vm.Phase == ConnectionPhase.Disconnected) Notify.Show("Disconnected", NotifyKind.Info);
+                });
+                break;
+            case (ConnectionPhase.Attaching or ConnectionPhase.Connecting, ConnectionPhase.Disconnected):
+                if (_vm.LastFailure == ConnectFailure.Cancelled) break;
+                ShowError(_vm.LastError, _vm.Status);
+                break;
+        }
+        UpdateStatusBar();
+    }
+
+    /// <summary>A plain error toast with the action that fixes it (B2).</summary>
+    private void ShowError(FriendlyError? error, string fallback)
+    {
+        string message = error?.Message ?? fallback;
+        switch (error?.Action)
+        {
+            case ErrorAction.FixToken:
+                Notify.Show(message, NotifyKind.Error, "Fix token", () => _ = ShellActivity.Run(_vm.FixTokenAsync));
+                break;
+            case ErrorAction.Reconnect:
+                Notify.Show(message, NotifyKind.Error, "Try again", () => _ = ShellActivity.Run(() => _vm.ConnectAsync()));
+                break;
+            case ErrorAction.OpenConnection:
+                Notify.Show(message, NotifyKind.Error, "Profiles", () => ProfilesDialog.Edit(_vm, this));
+                break;
+            case ErrorAction.CopyDiagnostics:
+                Notify.Show(message, NotifyKind.Error, "Copy details", CopyDiagnostics);
+                break;
+            default:
+                Notify.Show(message, NotifyKind.Error);
+                break;
+        }
+    }
+
+    private void UpdateCard()
+    {
+        ConnectionPhase phase = _vm.Phase;
+        CardPhase.Text = _vm.PhaseText;
+        CardPhase.Foreground = (Brush)FindResource(phase switch
+        {
+            ConnectionPhase.Connected => "AccentTextBrush",
+            ConnectionPhase.AuthFailed => "TextPrimaryBrush",
+            _ => "TextSecondaryBrush",
+        });
+        CardLatency.Text = _vm.LatencyMs is { } ms && _vm.IsConnected ? $"{ms} ms" : "";
+        bool idle = phase == ConnectionPhase.Disconnected;
+        CardServer.Text = idle ? (_vm.SelectedProfile is null ? "Open a world, then attach" : _vm.ServerTitle)
+            : _vm.IsConnected && _vm.WorldName is { } world ? world : _vm.ServerTitle;
+        CardEndpoint.Text = _vm.IsConnected && _vm.WorldName is not null ? $"{_vm.ServerTitle}, {_vm.EndpointText}" : _vm.EndpointText;
+        if (phase == ConnectionPhase.WaitingForWorld)
+        {
+            // the attach went into a game, not into the selected profile: name the game
+            CardServer.Text = _vm.AttachedGame?.Title ?? "Minecraft on this PC";
+            CardEndpoint.Text = _vm.AttachedGame?.Place ?? "";
+        }
+        CardEndpoint.Visibility = CardEndpoint.Text.Length > 0 && !_short ? Visibility.Visible : Visibility.Collapsed;
+        string? detail = phase == ConnectionPhase.Connected
+            ? (_vm.VersionMismatch ? $"Minecraft {_vm.MinecraftVersion}: this LiveNBT is made for {AppInfo.BuiltForMinecraft}" : null)
+            : _vm.PhaseDetail;
+        CardDetail.Text = detail ?? "";
+        CardDetail.Visibility = detail is not null && !_short ? Visibility.Visible : Visibility.Collapsed;
+        CardRunningChip.Visibility = _vm.IsConnected && _vm.GameSide == "client" && !_short ? Visibility.Visible : Visibility.Collapsed;
+        if (_vm.IsConnected && _vm.TreeRoot is { } tree && !_short)
+        {
+            CardRoot.Visibility = Visibility.Visible;
+            CardRootGlyph.Text = RootNames.Glyph(tree.Root);
+            CardRootText.Text = _vm.IsTreeOffline ? $"{RootNames.Label(tree.Root)} left the game" : $"Editing {RootNames.Label(tree.Root)}";
+            Tip.SetText(CardRoot, "Show it in the NBT editor");
+        }
+        else CardRoot.Visibility = Visibility.Collapsed;
+
+        ShellPrimaryAction action = _vm.PrimaryAction;
+        CardActionText.Text = _vm.PrimaryActionText;
+        CardActionGlyph.Text = action switch
+        {
+            ShellPrimaryAction.Disconnect => "\uE711",
+            ShellPrimaryAction.StopReconnecting => "\uE71A",
+            ShellPrimaryAction.Connect => "\uE703",
+            ShellPrimaryAction.Busy => "\uE895",
+            ShellPrimaryAction.Cancel => "\uE711",
+            ShellPrimaryAction.StopWaitingForWorld => "\uE711",
+            ShellPrimaryAction.FixToken => "\uE8D7",
+            _ => "\uE945",
         };
-        await _vm.AddParsedAsync(node, "", value);
-    }
-
-    private void OnEditSnbtMenu(object sender, RoutedEventArgs e)
-    {
-        if (NodeOf(sender) is { } node) OpenEditSnbt(node);
-    }
-
-    private void OnAddSnbtMenu(object sender, RoutedEventArgs e)
-    {
-        if (NodeOf(sender) is { } node) OpenAddSnbt(node);
-    }
-
-    private async void OnPasteMenu(object sender, RoutedEventArgs e)
-    {
-        if (NodeOf(sender) is { } node) await PasteIntoAsync(node);
-    }
-
-    private async void OnDuplicateMenu(object sender, RoutedEventArgs e)
-    {
-        if (NodeOf(sender) is { } node) await _vm.DuplicateAsync(node);
-    }
-
-    private void OnRenameMenu(object sender, RoutedEventArgs e)
-    {
-        if (NodeOf(sender) is { } node) OpenRename(node);
-    }
-
-    private async void OnMoveUpMenu(object sender, RoutedEventArgs e)
-    {
-        if (NodeOf(sender) is { } node) await MoveSelectedAsync(node, -1);
-    }
-
-    private async void OnMoveDownMenu(object sender, RoutedEventArgs e)
-    {
-        if (NodeOf(sender) is { } node) await MoveSelectedAsync(node, +1);
-    }
-
-    private async void OnCutMenu(object sender, RoutedEventArgs e)
-    {
-        if (NodeOf(sender) is { } node) await CutNodeAsync(node);
-    }
-
-    // ----- dialogs / windows -----
-
-    private async void OpenEditSnbt(NodeViewModel node)
-    {
-        if (!node.CanEditSnbt) { _vm.Status = "SNBT editing isn't available here"; return; }
-        var dialog = new EditSnbtWindow($"Edit {(node.Name.Length > 0 ? node.Name : node.Root)} as SNBT",
-                                        SnbtWriter.WriteIndented(node.Node), node.Type, allowNamed: false)
-        { Owner = this };
-        if (dialog.ShowDialog() == true && dialog.ParsedValue is { } parsed)
-            await _vm.SetSubtreeAsync(node, parsed);
-    }
-
-    private async void OpenAddSnbt(NodeViewModel node)
-    {
-        if (!node.CanAddChild) { _vm.Status = "Adding works on player compounds and lists"; return; }
-        var dialog = new EditSnbtWindow($"Add SNBT into {(node.Path.Length > 0 ? node.Path : node.Root)}",
-                                        "", requiredType: null, allowNamed: true)
-        { Owner = this };
-        if (dialog.ShowDialog() == true && dialog.ParsedValue is { } parsed)
-            await _vm.AddParsedAsync(node, dialog.ParsedName, parsed);
-    }
-
-    private async void OpenRename(NodeViewModel node)
-    {
-        if (!node.CanRename) { _vm.Status = "Only compound keys on players can be renamed"; return; }
-        var dialog = new RenameWindow(node.Name) { Owner = this };
-        if (dialog.ShowDialog() == true)
-            await _vm.RenameAsync(node, dialog.NewName);
-    }
-
-    private HelpWindow? _helpWindow;
-
-    private void OnOpenHelp(object sender, RoutedEventArgs e)
-    {
-        if (_helpWindow is { IsLoaded: true })
+        CardAction.IsEnabled = action != ShellPrimaryAction.Busy;
+        CardAction.Style = (Style)FindResource(action is ShellPrimaryAction.Disconnect or ShellPrimaryAction.StopReconnecting or ShellPrimaryAction.Cancel
+            or ShellPrimaryAction.StopWaitingForWorld
+            ? typeof(Button) : "AccentButton");
+        Tip.SetText(CardAction, action switch
         {
-            _helpWindow.Activate();
-            return;
+            ShellPrimaryAction.Attach => "Load LiveNBT into the Minecraft running on this PC and connect",
+            ShellPrimaryAction.Connect => $"Connect with the profile \"{_vm.SelectedProfile?.Name}\"",
+            ShellPrimaryAction.Disconnect => "Close the connection (the game keeps running)",
+            ShellPrimaryAction.StopReconnecting => phase == ConnectionPhase.Waiting ? "Stop waiting for the game" : "Stop retrying",
+            ShellPrimaryAction.Cancel => "Stop connecting",
+            ShellPrimaryAction.StopWaitingForWorld => "Stop waiting for a world. LiveNBT stays loaded in the game, so attaching later is instant.",
+            ShellPrimaryAction.FixToken => "Update the access key: re-reads it from this PC's game, or opens the profile",
+            _ => null,
+        });
+        string compactTip = phase == ConnectionPhase.Connected ? $"Connected to {_vm.WorldName ?? _vm.ServerTitle}" : _vm.PhaseText;
+        Tip.SetText(CardCompact, compactTip);
+        Tip.SetDetail(CardCompact, (_vm.PhaseDetail is { } d ? d + " " : "") + "Open the Connection page");
+    }
+
+    private void UpdateStatusBar()
+    {
+        StatusConn.Text = _vm.Phase switch
+        {
+            ConnectionPhase.Connected => _vm.WorldName is { } w ? $"{w}  ·  {_vm.EndpointText}" : $"{_vm.ServerTitle}  ·  {_vm.EndpointText}",
+            ConnectionPhase.Disconnected => "Not connected",
+            ConnectionPhase.AuthFailed => "Wrong access key",
+            ConnectionPhase.Waiting or ConnectionPhase.Reconnecting when _vm.RetryDetail is { } rd => $"{_vm.PhaseText}  ·  {rd}",
+            _ => _vm.PhaseText + "…",
+        };
+        // A3: attempt count and the last raw error live in the tooltip, not in the user's face
+        var tip = new List<string> { _vm.PhaseText };
+        if (_vm.EndpointText.Length > 0) tip.Add(_vm.EndpointText);
+        if (_vm.WorldName is { } world) tip.Add("World: " + world);
+        if (_vm.MinecraftVersion is { } mc) tip.Add($"Minecraft {mc}" + (_vm.AgentVersion is { } a ? $", agent {a}" : ""));
+        if (_vm.IsConnected) tip.Add(Humanize.Players(_vm.OnlinePlayers));
+        if (_vm.RetryDetail is { } r) tip.Add(r);
+        if (!_vm.IsConnected && _vm.LastError is { Raw: { Length: > 0 } raw }) tip.Add("Last error: " + raw);
+        StatusConnHost.ToolTip = string.Join("\n", tip);
+        var parts = new List<string>();
+        if (_vm.IsConnected && _vm.TreeRoot is not null && _vm.LastRefresh is { } at && _current == "editor")
+            parts.Add("Synced " + Humanize.Ago(DateTime.Now - at));
+        if (_vm.IsConnected && _vm.LatencyMs is { } ms) parts.Add($"{ms} ms");
+        StatusRefresh.Text = string.Join("  ·  ", parts);
+    }
+
+    private async void OnCardAction(object sender, RoutedEventArgs e) => await ShellActivity.Run(_vm.RunPrimaryActionAsync);
+    private void OnCardCompact(object sender, RoutedEventArgs e) => _ = NavigateAsync("connection");
+    private void OnCardRoot(object sender, RoutedEventArgs e) => _ = NavigateAsync("editor");
+    private void OnRunningChip(object sender, RoutedEventArgs e) => _ = NavigateAsync("settings");
+
+    // ================= activity flyout and diagnostics (C11, B23) =================
+
+    private void OnToggleActivity(object sender, RoutedEventArgs e) => ToggleActivity(!ActivityPanel.IsVisible);
+
+    internal void ToggleActivity(bool show)
+    {
+        if (show && !ActivityPanel.IsVisible)
+        {
+            ActivityEmpty.Visibility = _vm.Activity.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            ActivityPanel.Visibility = Visibility.Visible;
+            Motion.FadeIn(ActivityPanel, Motion.NormalMs, offsetY: 10);
         }
-        _helpWindow = new HelpWindow { Owner = this };
-        _helpWindow.Show();
-    }
-
-    private FindWindow? _findWindow;
-
-    private void OpenFindWindow()
-    {
-        if (_findWindow is { IsLoaded: true })
+        else if (!show && ActivityPanel.IsVisible)
         {
-            _findWindow.Activate();
-            _findWindow.FocusQuery();
-            return;
-        }
-        _findWindow = new FindWindow(_vm, _settings, JumpToPath) { Owner = this };
-        _findWindow.Show();
-    }
-
-    // ----- watches panel -----
-
-    private async void OnRemoveWatch(object sender, RoutedEventArgs e)
-    {
-        if ((sender as FrameworkElement)?.DataContext is WatchItemViewModel watch)
-            await _vm.RemoveWatchAsync(watch);
-    }
-
-    private void OnWatchRowClick(object sender, MouseButtonEventArgs e)
-    {
-        if (e.ClickCount == 2 && (sender as FrameworkElement)?.DataContext is WatchItemViewModel watch)
-        {
-            JumpToPath(watch.Root, watch.Path);
-            e.Handled = true;
+            Motion.FadeOut(ActivityPanel, Motion.FastMs, offsetY: 10, done: () => ActivityPanel.Visibility = Visibility.Collapsed);
+            if (!Motion.Enabled) ActivityPanel.Visibility = Visibility.Collapsed;
         }
     }
 
-    // ----- tree zoom (Ctrl+wheel, persisted) -----
+    private void OnCopyDiagnostics(object sender, RoutedEventArgs e) => CopyDiagnostics();
 
-    private void OnTreeWheel(object sender, MouseWheelEventArgs e)
+    internal void CopyDiagnostics()
     {
-        if (Keyboard.Modifiers != ModifierKeys.Control) return;
-        e.Handled = true;
-        double size = Math.Clamp(Tree.FontSize + (e.Delta > 0 ? 1 : -1), 8, 32);
-        Tree.FontSize = size;
-        _settings.TreeFontSize = size;
+        try
+        {
+            Clipboard.SetText(_vm.BuildDiagnostics());
+            Notify.Show("Diagnostics copied. Paste them into a bug report; the access key is not included.", NotifyKind.Success);
+        }
+        catch (Exception ex) { Notify.Show("Couldn't copy: " + ex.Message, NotifyKind.Error); }
+    }
+
+    private void UpdateProgress()
+    {
+        bool busy = ShellActivity.IsBusy || _vm.Phase is ConnectionPhase.Attaching or ConnectionPhase.Connecting;
+        if (busy && ProgressStrip.Visibility != Visibility.Visible)
+        {
+            ProgressStrip.Visibility = Visibility.Visible;
+            Motion.FadeIn(ProgressStrip, Motion.FastMs);
+            double w = Math.Max(400, ContentArea.ActualWidth);
+            if (Motion.Enabled) Motion.Sweep(ProgressShift, -ProgressBar.Width, w, 1300);
+            else { ProgressShift.BeginAnimation(TranslateTransform.XProperty, null); ProgressBar.Width = 180; }
+        }
+        else if (!busy && ProgressStrip.Visibility == Visibility.Visible)
+        {
+            Motion.FadeOut(ProgressStrip, Motion.NormalMs, done: () =>
+            {
+                if (ShellActivity.IsBusy) return;
+                ProgressStrip.Visibility = Visibility.Collapsed;
+                ProgressShift.BeginAnimation(TranslateTransform.XProperty, null);
+                Motion.Snap(ProgressStrip, OpacityProperty, 1);
+            });
+            if (!Motion.Enabled) ProgressStrip.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    // ================= command palette =================
+
+    private void OnOpenPalette(object sender, RoutedEventArgs e) => OpenPalette();
+
+    internal void OpenPalette(string query = "") => Palette.Open(query);
+
+    internal void ClosePalette() => Palette.Close(restoreFocus: false);
+
+    internal void DismissToasts() => Toasts.DismissAll();
+
+    private IReadOnlyList<ShellCommand> BuildCommands()
+    {
+        var list = new List<ShellCommand>();
+        var pages = ShellPages.All;
+        for (int i = 0; i < pages.Count; i++)
+        {
+            ShellPageInfo p = pages[i];
+            string key = p.Key;
+            list.Add(new ShellCommand("page:" + key, p.Title, p.Glyph, "Pages", i < 9 ? $"Ctrl+{i + 1}" : null, p.Tooltip,
+                [.. p.Keywords ?? [], p.Group.ToString(), "go", "page", "open"], () => true, () => _ = NavigateAsync(key)));
+        }
+
+        bool connected = _vm.IsConnected;
+        bool idle = _vm.Phase == ConnectionPhase.Disconnected;
+        Action Run(Func<Task> work) => () => _ = ShellActivity.Run(work);
+
+        list.Add(new("attach", "Attach to Minecraft", "\uE945", "Connection", null,
+            "Load LiveNBT into the game running on this PC, then connect", ["inject", "agent", "connect", "local"],
+            () => idle, Run(_vm.ShellAttachAsync)));
+        list.Add(new("connect", _vm.SelectedProfile is { } prof ? $"Connect to {prof.Name}" : "Connect", "\uE703", "Connection", null,
+            _vm.SelectedProfile is { } pr ? $"{pr.Host}:{pr.Port}" : null, ["profile", "server", "join"],
+            () => idle && _vm.SelectedProfile is not null, Run(() => _vm.ConnectAsync())));
+        list.Add(new("disconnect", _vm.Phase switch
+            {
+                ConnectionPhase.Reconnecting => "Stop reconnecting",
+                ConnectionPhase.Waiting => "Stop waiting for Minecraft",
+                ConnectionPhase.WaitingForWorld => "Stop waiting for a world",
+                _ => "Disconnect",
+            }, "\uE711", "Connection", null,
+            null, ["close", "leave", "stop"], () => _vm.Phase is ConnectionPhase.Connected or ConnectionPhase.Reconnecting or ConnectionPhase.Waiting
+                or ConnectionPhase.WaitingForWorld,
+            () => _ = _vm.DisconnectAsync()));
+        list.Add(new("retry-now", "Try connecting now", "\uE72C", "Connection", null, _vm.RetryDetail,
+            ["retry", "reconnect", "again", "waiting"], () => _vm.Phase is ConnectionPhase.Reconnecting or ConnectionPhase.Waiting,
+            Run(_vm.RetryNowAsync)));
+        list.Add(new("cancel-connect", "Cancel connecting", "\uE711", "Connection", null, null, ["stop", "abort"],
+            () => _vm.Phase == ConnectionPhase.Connecting, () => _vm.CancelConnect()));
+        list.Add(new("fix-token", "Fix the access key", "\uE8D7", "Connection", null, "Re-read it from this PC's game, or edit the profile",
+            ["token", "key", "auth", "password"], () => _vm.Phase == ConnectionPhase.AuthFailed || _vm.SelectedProfile is not null,
+            Run(_vm.FixTokenAsync)));
+        list.Add(new("diagnostics", "Copy diagnostics", "\uE8C8", "App", null, "Versions, connection and recent errors for a bug report",
+            ["bug", "report", "debug", "log", "versions", "support"], () => true, CopyDiagnostics));
+        list.Add(new("activity", "Show activity", "\uE81C", "App", null, "Every status message with its time",
+            ["log", "history", "messages", "status"], () => true, () => ToggleActivity(true)));
+        list.Add(new("profiles", "Edit connection profiles…", "\uE70F", "Connection", null, "Add, rename or remove saved servers",
+            ["profile", "server", "token", "host", "port"], () => true, () => ProfilesDialog.Edit(_vm, this)));
+
+        foreach (string root in _vm.Roots)
+        {
+            string r = root;
+            list.Add(new("open:" + r, $"Open {RootNames.Label(r)} in the editor", RootNames.Glyph(r), "Editor", null, r,
+                [r, RootNames.Kind(r), "load", "root", "edit"], () => connected, () => _ = OpenInEditorAsync(r, null)));
+        }
+        list.Add(new("load", "Load the selected root", "\uE8E5", "Editor", null, _vm.SelectedRoot, ["load", "open", "root"],
+            () => connected && _vm.SelectedRoot is not null,
+            () => { _ = NavigateAsync("editor"); if (Editor is { } ed) _ = ed.LoadSelectedAsync(); }));
+        list.Add(new("refresh", "Refresh the tree from the game", "\uE895", "Editor", "F5", null, ["reload", "sync", "update"],
+            () => connected && _vm.TreeRoot is not null,
+            () => { _ = NavigateAsync("editor"); if (Editor is { } ed) _ = ed.RefreshNowAsync(); }));
+        list.Add(new("roots", "Refresh players and worlds", "\uE72C", "Editor", null, null, ["roots", "list", "reload", "players"],
+            () => connected, Run(async () => { await _vm.RefreshRootsAsync(); await _vm.LoadRegistryAsync(); })));
+        list.Add(new("undo", "Undo", "\uE7A7", "Editor", "Ctrl+Z", "Undo your last edit", ["revert", "back"],
+            () => connected && _vm.CanUndo, () => _ = _vm.UndoAsync()));
+        list.Add(new("redo", "Redo", "\uE7A6", "Editor", "Ctrl+Shift+Z", null, ["again", "forward"],
+            () => connected && _vm.CanRedo, () => _ = _vm.RedoAsync()));
+        list.Add(new("find", "Find in tree…", "\uE721", "Editor", "Ctrl+Shift+F", "Search every name and value (regex optional)",
+            ["search", "deep", "regex", "value", "name"], () => _vm.TreeRoot is not null,
+            () => { _ = NavigateAsync("editor"); Editor?.OpenFind(); }));
+        list.Add(new("filter", "Filter tags", "\uE71C", "Editor", "Ctrl+F", "Expand the top-level branches whose name matches",
+            ["search", "narrow"], () => _vm.TreeRoot is not null,
+            () => { _ = NavigateAsync("editor"); Dispatcher.BeginInvoke(DispatcherPriority.Input, () => Editor?.FocusFilter()); }));
+        list.Add(new("inventory-window", "Open the inventory editor window", "\uE8A7", "Editor", "Ctrl+I",
+            "The selected player's inventory in a separate window", ["items", "slots"], () => connected,
+            () => Editor?.OpenInventoryWindow()));
+        list.Add(new("watches", Settings.WatchesVisible ? "Hide the watches panel" : "Show the watches panel", "\uE7B3", "Editor", null,
+            null, ["watch", "panel", "pin"], () => true, () => { _ = NavigateAsync("editor"); Editor?.ToggleWatches(); }));
+        list.Add(new("zoom-in", "Bigger tree text", "\uE8A3", "Editor", "Ctrl+Wheel", null, ["zoom", "font", "size", "larger"],
+            () => true, () => Editor?.ZoomBy(+1)));
+        list.Add(new("zoom-out", "Smaller tree text", "\uE71F", "Editor", "Ctrl+Wheel", null, ["zoom", "font", "size"],
+            () => true, () => Editor?.ZoomBy(-1)));
+
+        list.Add(new("help", "Open help", "\uE897", "App", "F1", "How it works and every shortcut", ["shortcuts", "keys", "docs"],
+            () => true, () => _ = NavigateAsync("help")));
+        list.Add(new("help-window", "Open help in a separate window", "\uE8A7", "App", null, null, ["shortcuts", "popout"],
+            () => true, () => new HelpWindow { Owner = this }.Show()));
+        list.Add(new("settings", "Open settings", "\uE713", "App", "Ctrl+,", null, ["preferences", "options"],
+            () => true, () => _ = NavigateAsync("settings")));
+        list.Add(new("sidebar", _compact ? "Expand the sidebar" : "Collapse the sidebar", "\uE700", "App", "Ctrl+B", null,
+            ["toggle", "sidebar", "compact", "icons", "navigation"], () => true, ToggleSidebar));
+        bool motionOn = Motion.Enabled;
+        list.Add(new("motion", motionOn ? "Turn animations off" : "Turn animations on", "\uE7B5", "App", null,
+            "Reduce motion (also in Settings)", ["reduce motion", "animation", "accessibility"], () => true, () =>
+            {
+                AppPreferences.Set(nameof(AppSettings.ReduceMotion), s => s.ReduceMotion = motionOn);
+                Motion.SetEnabled(!motionOn);
+                Notify.Show(motionOn ? "Animations off" : "Animations on", NotifyKind.Info);
+            }));
+        return list;
     }
 }

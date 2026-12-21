@@ -12,7 +12,7 @@ public static class WindowTheming
     [DllImport("dwmapi.dll", PreserveSig = true)]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
-    /// <summary>Call from a window's constructor. Best-effort — a light title bar on old builds is harmless.</summary>
+    /// <summary>Call from a window's constructor. Best-effort: a light title bar on old builds is harmless.</summary>
     public static void UseDarkTitleBar(Window window)
     {
         window.SourceInitialized += (_, _) =>

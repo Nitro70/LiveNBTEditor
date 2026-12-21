@@ -1,0 +1,133 @@
+<UserControl x:Class="LiveNBT.App.Shell.CommandPalette"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:shell="clr-namespace:LiveNBT.App.Shell"
+             Visibility="Collapsed">
+    <!-- Ctrl+K / Ctrl+Shift+P: search every page and action (VS Code, Linear and Raycast style). -->
+    <UserControl.Resources>
+        <Style x:Key="PaletteInput" TargetType="TextBox">
+            <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}"/>
+            <Setter Property="CaretBrush" Value="{StaticResource TextPrimaryBrush}"/>
+            <Setter Property="SelectionBrush" Value="{StaticResource AccentSoftBrush}"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="FontSize" Value="15"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center"/>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+
+    <Grid>
+        <Border x:Name="Scrim" Background="{StaticResource ScrimBrush}" MouseLeftButtonDown="OnScrimDown"/>
+        <Grid x:Name="Card" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="24,56,24,24" Width="640">
+            <!-- The shadow is its own layer behind the card. An Effect on the card itself renders its text
+                 through a bitmap, which loses ClearType and makes it look blurry. -->
+            <Border Background="{StaticResource Bg1Brush}" CornerRadius="10" IsHitTestVisible="False">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="28" ShadowDepth="6" Opacity="0.55" Color="Black" Direction="270"/>
+                </Border.Effect>
+            </Border>
+            <Border Background="{StaticResource Bg1Brush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                    CornerRadius="10" SnapsToDevicePixels="True">
+            <DockPanel>
+                <Grid DockPanel.Dock="Top" Margin="18,12,14,12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Style="{StaticResource Glyph}" Text="&#xE721;" FontSize="15" Foreground="{StaticResource TextSecondaryBrush}"/>
+                    <Grid Grid.Column="1" Margin="12,0,0,0">
+                        <TextBox x:Name="Query" Style="{StaticResource PaletteInput}" TextChanged="OnQueryChanged"
+                                 PreviewKeyDown="OnQueryKeyDown"/>
+                        <TextBlock x:Name="Placeholder" Text="Search pages and actions…" FontSize="15" IsHitTestVisible="False"
+                                   VerticalAlignment="Center" Margin="2,0,0,0" Foreground="{StaticResource TextDisabledBrush}"/>
+                    </Grid>
+                    <Border Grid.Column="2" Style="{StaticResource Keycap}" Margin="10,0,0,0">
+                        <TextBlock Style="{StaticResource KeycapText}" Text="Esc"/>
+                    </Border>
+                </Grid>
+                <Border DockPanel.Dock="Top" Height="1" Background="{StaticResource BorderSubtleBrush}"/>
+
+                <!-- footer: key hints -->
+                <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="0,1,0,0" Padding="16,7">
+                    <StackPanel Orientation="Horizontal">
+                        <Border Style="{StaticResource Keycap}"><TextBlock Style="{StaticResource KeycapText}" Text="↑"/></Border>
+                        <Border Style="{StaticResource Keycap}" Margin="3,0,0,0"><TextBlock Style="{StaticResource KeycapText}" Text="↓"/></Border>
+                        <TextBlock Style="{StaticResource Caption}" Text="to move" Margin="6,0,16,0" VerticalAlignment="Center"/>
+                        <Border Style="{StaticResource Keycap}"><TextBlock Style="{StaticResource KeycapText}" Text="Enter"/></Border>
+                        <TextBlock Style="{StaticResource Caption}" Text="to open" Margin="6,0,16,0" VerticalAlignment="Center"/>
+                        <Border Style="{StaticResource Keycap}"><TextBlock Style="{StaticResource KeycapText}" Text="Esc"/></Border>
+                        <TextBlock Style="{StaticResource Caption}" Text="to close" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+
+                <Grid>
+                    <ListBox x:Name="List" MaxHeight="392" Margin="6" Focusable="False"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             PreviewMouseLeftButtonDown="OnListMouseDown" PreviewMouseLeftButtonUp="OnListMouseUp">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                                <Setter Property="Focusable" Value="False"/>
+                                <Setter Property="IsEnabled" Value="{Binding IsRow}"/>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Grid>
+                                    <!-- section header row -->
+                                    <TextBlock Text="{Binding Header}" FontSize="11" FontWeight="SemiBold" Margin="6,8,0,2"
+                                               Foreground="{StaticResource TextDisabledBrush}">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsRow}" Value="False">
+                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                    <!-- command row -->
+                                    <Grid MinHeight="36" Visibility="{Binding RowVisibility}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="34"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Style="{StaticResource Glyph}" Text="{Binding Glyph}" FontSize="15"
+                                                   Foreground="{StaticResource TextSecondaryBrush}"/>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="4,2,8,2">
+                                            <TextBlock shell:Highlight.Source="{Binding Title}" Foreground="{StaticResource TextPrimaryBrush}"
+                                                       TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{Binding Detail}" Style="{StaticResource Caption}" Visibility="{Binding DetailVisibility}"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,6,0">
+                                            <TextBlock Text="{Binding Kind}" FontSize="11" VerticalAlignment="Center" Margin="0,0,10,0"
+                                                       Foreground="{StaticResource TextDisabledBrush}"/>
+                                            <Border Style="{StaticResource Keycap}" Visibility="{Binding KeysVisibility}">
+                                                <TextBlock Style="{StaticResource KeycapText}" Text="{Binding Keys}"/>
+                                            </Border>
+                                        </StackPanel>
+                                    </Grid>
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                    <StackPanel x:Name="NoResults" Margin="18,22,18,26" Visibility="Collapsed">
+                        <TextBlock Text="No matches" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}"/>
+                        <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap" TextTrimming="None"
+                                   Text="Try fewer letters, or the first letters of each word (ws for World settings)."/>
+                    </StackPanel>
+                </Grid>
+            </DockPanel>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

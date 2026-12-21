@@ -1,0 +1,117 @@
+<Window x:Class="LiveNBT.App.AttachPickerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Attach to which Minecraft?" Width="640" SizeToContent="Height" MaxHeight="720"
+        WindowStartupLocation="CenterOwner" ResizeMode="NoResize" ShowInTaskbar="False"
+        Background="{StaticResource Bg0Brush}" Foreground="{StaticResource TextPrimaryBrush}"
+        FontSize="13" PreviewKeyDown="OnKeyDown">
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="Vis"/>
+        <Style x:Key="GameRow" TargetType="ListBoxItem">
+            <Setter Property="Margin" Value="0,0,0,8"/>
+            <Setter Property="Padding" Value="14,12"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Bd" Background="{StaticResource Bg1Brush}" BorderBrush="{StaticResource BorderSubtleBrush}"
+                                BorderThickness="1" CornerRadius="8" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource BorderHoverBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource AccentBrush}"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentSoftBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource FocusRingBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Chip" TargetType="Border">
+            <Setter Property="CornerRadius" Value="9"/>
+            <Setter Property="Padding" Value="8,1,8,2"/>
+            <Setter Property="Margin" Value="8,0,0,0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Background" Value="{StaticResource Bg3Brush}"/>
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="20,18,20,18">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel>
+            <TextBlock x:Name="Heading" Text="Several Minecraft games are running" FontSize="17" FontWeight="SemiBold"/>
+            <TextBlock Margin="0,4,0,14" TextWrapping="Wrap" Foreground="{StaticResource TextSecondaryBrush}"
+                       Text="Pick the one to edit. LiveNBT remembers your choice for that folder and picks it first next time."/>
+        </StackPanel>
+
+        <ListBox x:Name="Games" Grid.Row="1" Background="Transparent" BorderThickness="0" Padding="0"
+                 ItemContainerStyle="{StaticResource GameRow}" MaxHeight="520"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                 MouseDoubleClick="OnDoubleClick">
+            <ListBox.ItemTemplate>
+                <DataTemplate>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Width="36" Height="36" CornerRadius="18" Background="{StaticResource Bg3Brush}" VerticalAlignment="Top" Margin="0,2,14,0">
+                            <TextBlock x:Name="Icon" Style="{StaticResource Glyph}" FontSize="16" Text="&#xE7FC;"
+                                       Foreground="{StaticResource AccentTextBrush}"/>
+                        </Border>
+                        <StackPanel Grid.Column="1">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold"/>
+                                <Border Style="{StaticResource Chip}">
+                                    <TextBlock Text="{Binding KindLabel}" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                </Border>
+                                <Border Style="{StaticResource Chip}" Background="{StaticResource AccentBrush}"
+                                        Visibility="{Binding IsRemembered, Converter={StaticResource Vis}}">
+                                    <TextBlock Text="Last used" FontSize="11" Foreground="White"/>
+                                </Border>
+                            </StackPanel>
+                            <TextBlock Text="{Binding Place}" Margin="0,3,0,0" Foreground="{StaticResource TextPrimaryBrush}"/>
+                            <TextBlock Text="{Binding Folder}" Margin="0,2,0,0" FontFamily="Consolas" FontSize="11.5"
+                                       Foreground="{StaticResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis"
+                                       ToolTip="{Binding Folder}"/>
+                            <TextBlock Text="{Binding Facts}" Margin="0,4,0,0" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}"/>
+                            <DockPanel Margin="0,6,0,0" Visibility="{Binding HasWarnings, Converter={StaticResource Vis}}">
+                                <TextBlock Style="{StaticResource Glyph}" Text="&#xE7BA;" FontSize="13" VerticalAlignment="Top" Margin="0,1,6,0"
+                                           Foreground="#FFE08C8C"/>
+                                <TextBlock Text="{Binding WarningText}" TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource TextPrimaryBrush}"/>
+                            </DockPanel>
+                        </StackPanel>
+                    </Grid>
+                    <DataTemplate.Triggers>
+                        <DataTrigger Binding="{Binding IsServer}" Value="True">
+                            <Setter TargetName="Icon" Property="Text" Value="&#xE968;"/>
+                        </DataTrigger>
+                    </DataTemplate.Triggers>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+
+        <DockPanel Grid.Row="2" Margin="0,10,0,0">
+            <TextBlock DockPanel.Dock="Left" VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}"
+                       Text="Enter attaches, Esc cancels."/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button x:Name="AttachButton" Content="Attach" Style="{StaticResource AccentButton}" MinWidth="96" Margin="0,0,8,0"
+                        IsDefault="True" Click="OnAttach"/>
+                <Button Content="Cancel" MinWidth="86" IsCancel="True"/>
+            </StackPanel>
+        </DockPanel>
+    </Grid>
+</Window>

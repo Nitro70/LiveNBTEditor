@@ -1,18 +1,24 @@
 package dev.nitro.livenbt.roots;
 
 import dev.nitro.livenbt.path.NbtPath;
+import dev.nitro.livenbt.protocol.ErrorCode;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.protocol.game.ClientboundSetExperiencePacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.ProblemReporter;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.storage.TagValueInput;
 import net.minecraft.world.level.storage.TagValueOutput;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -32,7 +38,7 @@ public final class PlayerRoot implements RootAdapter {
 
     private ServerPlayer player() throws RootException {
         ServerPlayer p = server.getPlayerList().getPlayerByName(playerName);
-        if (p == null) throw new RootException("player not online: " + playerName);
+        if (p == null) throw new RootException(ErrorCode.PLAYER_OFFLINE, RootRef.offlineMessage(playerName));
         return p;
     }
 
@@ -79,12 +85,15 @@ public final class PlayerRoot implements RootAdapter {
                 p.load(TagValueInput.create(ProblemReporter.DISCARDING, server.registryAccess(), before));
             } catch (Exception restoreFailure) {
                 e.addSuppressed(restoreFailure);
-                LOG.error("RESTORE FAILED for player {} — entity may be in an inconsistent state", playerName, e);
-                throw new RootException("edit failed AND restore failed for " + playerName
-                        + " — player may be in an inconsistent state: " + e, e);
+                LOG.error("LiveNBT: an edit to {} failed and putting the player back also failed; they may be"
+                        + " in a broken state until they rejoin", playerName, e);
+                throw new RootException(ErrorCode.INTERNAL, "The edit failed and putting " + playerName
+                        + " back as before also failed, so the player may be in a broken state. Ask them to"
+                        + " rejoin the game to reload their saved data. Details: " + e, e);
             }
-            LOG.warn("entity reload rejected for {} (player restored)", playerName, e);
-            throw new RootException("edit rejected by entity reload (player restored): " + e, e);
+            LOG.warn("LiveNBT: Minecraft refused an edit to {}; the player was put back as before", playerName, e);
+            throw new RootException(ErrorCode.BAD_VALUE, "Minecraft refused that value, so nothing was changed ("
+                    + playerName + " was put back as before). Check the value's type and range. Details: " + e, e);
         }
     }
 
@@ -93,7 +102,32 @@ public final class PlayerRoot implements RootAdapter {
         switch (path) {
             case "Health" -> { p.setHealth(requireFloat(value, path)); return true; }
             case "foodLevel" -> { p.getFoodData().setFoodLevel(requireInt(value, path)); return true; }
+            case "foodSaturationLevel" -> {
+                p.getFoodData().setSaturation(LiveFields.requireNonNegative(requireFloat(value, path), path));
+                return true;
+            }
             case "XpLevel" -> { p.setExperienceLevels(requireInt(value, path)); return true; }
+            case "XpP" -> {
+                // vanilla has no float setter (setExperiencePoints quantizes to whole points), so write
+                // the public field exactly and push the same packet the tick would send
+                p.experienceProgress = LiveFields.requireXpProgress(requireFloat(value, path));
+                sendExperience(p);
+                return true;
+            }
+            case "XpTotal" -> {
+                p.totalExperience = LiveFields.requireNonNegative(requireInt(value, path), path);
+                sendExperience(p);
+                return true;
+            }
+            case "Air" -> { p.setAirSupply(LiveFields.requireShortRange(requireInt(value, path), path)); return true; }
+            case "Fire" -> { p.setRemainingFireTicks(LiveFields.requireShortRange(requireInt(value, path), path)); return true; }
+            case "playerGameType" -> {
+                // same call /gamemode makes: tells the client, updates abilities and spectator state.
+                // Returns false when the player is already in that mode, which is fine (no-op).
+                p.setGameMode(GameType.byId(LiveFields.requireGameModeId(requireInt(value, path))));
+                return true;
+            }
+            case "active_effects" -> { setEffects(p, value, path); return true; }
             case "Pos" -> {
                 double[] xyz = requireDoubles(value, 3, path);
                 p.teleportTo(xyz[0], xyz[1], xyz[2]);
@@ -117,6 +151,26 @@ public final class PlayerRoot implements RootAdapter {
                 return false;
             }
         }
+    }
+
+    private static void sendExperience(ServerPlayer p) {
+        p.connection.send(new ClientboundSetExperiencePacket(p.experienceProgress, p.totalExperience, p.experienceLevel));
+    }
+
+    /**
+     * Replaces the whole effect list the way /effect does it: {@code /effect clear} (removeAllEffects)
+     * then {@code /effect give} for each entry (addEffect). Entries are decoded with the same codec
+     * the player NBT uses, so every field the snapshot shows round-trips. The list is fully decoded
+     * before anything is removed, so a bad entry leaves the current effects untouched.
+     */
+    private void setEffects(ServerPlayer p, Tag value, String path) throws RootException {
+        if (!(value instanceof ListTag)) throw typeError("list of effect compounds", path);
+        List<MobEffectInstance> effects = MobEffectInstance.CODEC.listOf()
+                .parse(server.registryAccess().createSerializationContext(NbtOps.INSTANCE), value)
+                .getOrThrow(msg -> new RootException(ErrorCode.BAD_VALUE, "These effects are not valid, so nothing"
+                        + " was changed: " + msg + ". Each entry needs at least an id such as minecraft:speed."));
+        p.removeAllEffects();
+        for (MobEffectInstance e : effects) p.addEffect(e, null);
     }
 
     private boolean applyAbility(ServerPlayer p, String key, Tag value, String path) throws RootException {
@@ -168,6 +222,7 @@ public final class PlayerRoot implements RootAdapter {
     }
 
     private static RootException typeError(String expected, String path) {
-        return new RootException("expected " + expected + " for " + path);
+        return new RootException(ErrorCode.BAD_VALUE, "Wrong kind of value for " + path + ": it needs "
+                + ("aeiou".indexOf(expected.charAt(0)) >= 0 ? "an " : "a ") + expected + ".");
     }
 }

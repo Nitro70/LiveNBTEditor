@@ -1,0 +1,21 @@
+// Where Gradle looks for the build plugins used in build.gradle.
+pluginManagement {
+    repositories {
+        mavenLocal()
+        // Unimined (gives us the Minecraft jar to compile against) lives on WagYourTail's maven.
+        maven { name = 'WagYourMaven';          url = 'https://maven.wagyourtail.xyz/releases' }
+        maven { name = 'WagYourMavenSnapshots'; url = 'https://maven.wagyourtail.xyz/snapshots' }
+        maven { name = 'FabricMaven';           url = 'https://maven.fabricmc.net/' }
+        gradlePluginPortal()
+        mavenCentral()
+    }
+}
+
+plugins {
+    // Lets Gradle download a Java 25 JDK by itself if you do not have one installed.
+    // (Minecraft 26.x runs on Java 25; we compile with it.)
+    id 'org.gradle.toolchains.foojay-resolver-convention' version '0.9.0'
+}
+
+// The folder name of your project. Change it if you like, it does not affect the jar.
+rootProject.name = 'always_day'

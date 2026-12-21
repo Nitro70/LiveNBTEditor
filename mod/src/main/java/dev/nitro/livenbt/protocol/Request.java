@@ -8,7 +8,7 @@ import com.google.gson.JsonParser;
 /** A parsed client request. Missing root/path default to ""; value/token may be null. */
 public record Request(long id, String op, String root, String path, JsonElement value, String token) {
 
-    private static final int MAX_REQUEST_CHARS = 1 << 20; // 1 MiB of text — far above any legitimate edit
+    public static final int MAX_REQUEST_CHARS = 1 << 20; // 1 MiB of text, far above any legitimate edit
 
     public static Request parse(String json) {
         if (json == null) throw new IllegalArgumentException("request is null");

@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Cross-platform install logic shared by the console installer (Windows and Linux) and the
+       desktop app: release list from GitHub, Minecraft detection, launcher profile and server
+       launch-command patching. No WPF, no Windows-only APIs outside OperatingSystem checks. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>LiveNBT.Setup</RootNamespace>
+    <IsTrimmable>false</IsTrimmable>
+  </PropertyGroup>
+
+</Project>

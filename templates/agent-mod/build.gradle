@@ -1,0 +1,106 @@
+// Build file for a Minecraft "agent mod": a plain Java agent jar that hooks the game with
+// ByteBuddy. No Fabric, no Forge, no mod loader. Build it with:
+//
+//     ./gradlew --no-daemon build          (Windows: gradlew.bat --no-daemon build)
+//
+// Gradle 8.12 itself must run on Java 17 to 24 (Java 21 recommended). It then compiles your code
+// with a Java 25 toolchain, because Minecraft 26.x is compiled for Java 25.
+// The finished mod is build/libs/<mod_id>-<mod_version>.jar
+
+import groovy.json.JsonOutput
+
+plugins {
+    id 'java'
+    // Unimined downloads Minecraft and puts it on the compile classpath, so you can write
+    // `import net.minecraft.server.MinecraftServer;` and get real code completion.
+    id 'xyz.wagyourtail.unimined' version '1.4.2-SNAPSHOT'
+    // Shadow copies ByteBuddy INTO your jar (Minecraft does not ship it).
+    id 'com.gradleup.shadow' version '8.3.6'
+}
+
+base.archivesName = project.mod_id
+version = project.mod_version
+
+java {
+    toolchain {
+        languageVersion.set(JavaLanguageVersion.of(project.java_version.toInteger()))
+    }
+}
+
+repositories {
+    mavenCentral()
+    maven { name = 'FabricMaven'; url = 'https://maven.fabricmc.net/' }
+}
+
+// Minecraft 26.1 and newer ship with their real ("official") names, so there is no remapping step:
+// the names you see in your IDE are exactly the names in the running game. No loader block here,
+// Unimined only provides the game classes to compile against.
+unimined.minecraft {
+    version project.minecraft_version
+    mappings {
+        devFallbackNamespace "official"
+    }
+    runs.off = true
+}
+
+dependencies {
+    // ByteBuddy: rewrites game methods while the game runs. 1.17.8 understands Java 25 classes.
+    implementation "net.bytebuddy:byte-buddy:${project.byte_buddy_version}"
+    // slf4j is the logger Minecraft itself uses; the game provides it at runtime.
+    compileOnly 'org.slf4j:slf4j-api:2.0.16'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    it.options.encoding = 'UTF-8'
+    // Emit Java 21 class files. Shadow's relocation step cannot read Java 25 class files yet, and
+    // Java 21 bytecode runs fine on Minecraft's Java 25.
+    it.options.release = 21
+}
+
+// Fill in livenbt-mod.json from gradle.properties. The LiveNBT app reads this file to show your
+// mod's name, version, side and the Minecraft version it was made for.
+processResources {
+    def props = [
+            id         : JsonOutput.toJson(project.mod_id),
+            name       : JsonOutput.toJson(project.mod_name),
+            version    : JsonOutput.toJson(project.mod_version),
+            minecraft  : JsonOutput.toJson(project.minecraft_version),
+            description: JsonOutput.toJson(project.mod_description),
+            authors    : JsonOutput.toJson(project.mod_authors.split(',').collect { it.trim() }.findAll { it }),
+            side       : JsonOutput.toJson(project.mod_side),
+            homepage   : JsonOutput.toJson(project.mod_homepage),
+    ]
+    inputs.properties(props)
+    filesMatching('livenbt-mod.json') { expand(props) }
+}
+
+// The manifest is what makes a jar an agent:
+//   Premain-Class  is used when the game starts with  -javaagent:yourmod.jar
+//   Agent-Class    is used when the LiveNBT app injects the jar into a game that is already running
+//   Can-Retransform-Classes lets ByteBuddy rewrite game classes that are already loaded
+def agentManifest = [
+        'Premain-Class'          : 'com.example.alwaysday.agent.ModAgent',
+        'Agent-Class'            : 'com.example.alwaysday.agent.ModAgent',
+        'Can-Retransform-Classes': 'true',
+        'Can-Redefine-Classes'   : 'true',
+        'Implementation-Title'   : project.mod_name,
+        'Implementation-Version' : project.mod_version,
+]
+
+// The plain jar (without ByteBuddy inside) is not usable in the game, so give it a "slim" suffix.
+jar {
+    archiveClassifier = 'slim'
+    manifest { attributes(agentManifest) }
+}
+
+// The real mod: your classes plus ByteBuddy, moved ("relocated") into your own package so two
+// different agent mods (or LiveNBT itself) never fight over one shared copy of ByteBuddy.
+shadowJar {
+    archiveClassifier = ''
+    relocate 'net.bytebuddy', 'com.example.alwaysday.shaded.bytebuddy'
+    mergeServiceFiles()
+    manifest { attributes(agentManifest) }
+}
+
+// `gradlew build` also produces the shaded jar.
+tasks.named('build') { dependsOn tasks.named('shadowJar') }

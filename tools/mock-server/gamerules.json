@@ -1,0 +1,508 @@
+[
+ {
+  "id": "advance_time",
+  "type": "bool",
+  "category": "updates",
+  "categoryName": "World Updates",
+  "name": "Advance time of day",
+  "default": true
+ },
+ {
+  "id": "advance_weather",
+  "type": "bool",
+  "category": "updates",
+  "categoryName": "World Updates",
+  "name": "Update weather",
+  "default": true
+ },
+ {
+  "id": "allow_entering_nether_using_portals",
+  "type": "bool",
+  "category": "misc",
+  "categoryName": "Miscellaneous",
+  "name": "Allow Nether",
+  "description": "Controls whether players are allowed to enter the Nether.",
+  "default": true
+ },
+ {
+  "id": "block_drops",
+  "type": "bool",
+  "category": "drops",
+  "categoryName": "Drops",
+  "name": "Drop blocks",
+  "description": "Controls resource drops from blocks, including Experience Orbs.",
+  "default": true
+ },
+ {
+  "id": "block_explosion_drop_decay",
+  "type": "bool",
+  "category": "drops",
+  "categoryName": "Drops",
+  "name": "In block interaction explosions, some blocks won't drop their loot",
+  "description": "Some of the drops from blocks destroyed by explosions caused by block interactions are lost in the explosion.",
+  "default": true
+ },
+ {
+  "id": "command_block_output",
+  "type": "bool",
+  "category": "chat",
+  "categoryName": "Chat",
+  "name": "Broadcast command block output",
+  "default": true
+ },
+ {
+  "id": "command_blocks_work",
+  "type": "bool",
+  "category": "misc",
+  "categoryName": "Miscellaneous",
+  "name": "Enable Command Blocks",
+  "default": true
+ },
+ {
+  "id": "drowning_damage",
+  "type": "bool",
+  "category": "player",
+  "categoryName": "Player",
+  "name": "Deal drowning damage",
+  "default": true
+ },
+ {
+  "id": "elytra_movement_check",
+  "type": "bool",
+  "category": "player",
+  "categoryName": "Player",
+  "name": "Do elytra movement check",
+  "default": true
+ },
+ {
+  "id": "ender_pearls_vanish_on_death",
+  "type": "bool",
+  "category": "player",
+  "categoryName": "Player",
+  "name": "Thrown Ender Pearls vanish on death",
+  "description": "Whether Ender Pearls thrown by a player vanish when that player dies.",
+  "default": true
+ },
+ {
+  "id": "entity_drops",
+  "type": "bool",
+  "category": "drops",
+  "categoryName": "Drops",
+  "name": "Drop entity equipment",
+  "description": "Controls drops from Minecarts (including inventories), Item Frames, Boats, etc.",
+  "default": true
+ },
+ {
+  "id": "fall_damage",
+  "type": "bool",
+  "category": "player",
+  "categoryName": "Player",
+  "name": "Deal fall damage",
+  "default": true
+ },
+ {
+  "id": "fire_damage",
+  "type": "bool",
+  "category": "player",
+  "categoryName": "Player",
+  "name": "Deal fire damage",
+  "default": true
+ },
+ {
+  "id": "fire_spread_radius_around_player",
+  "type": "int",
+  "category": "updates",
+  "categoryName": "World Updates",
+  "name": "Fire spread radius",
+  "description": "The radius in blocks around a player in which fire can spread.",
+  "default": 128,
+  "min": -1
+ },
+ {
+  "id": "forgive_dead_players",
+  "type": "bool",
+  "category": "mobs",
+  "categoryName": "Mobs",
+  "name": "Forgive dead players",
+  "description": "Angered neutral mobs stop being angry when the targeted player dies nearby.",
+  "default": true
+ },
+ {
+  "id": "freeze_damage",
+  "type": "bool",
+  "category": "player",
+  "categoryName": "Player",
+  "name": "Deal freeze damage",
+  "default": true
+ },
+ {
+  "id": "global_sound_events",
+  "type": "bool",
+  "category": "misc",
+  "categoryName": "Miscellaneous",
+  "name": "Global sound events",
+  "description": "When certain game events happen, like a boss spawning, the sound is heard everywhere.",
+  "default": true
+ },
+ {
+  "id": "immediate_respawn",
+  "type": "bool",
+  "category": "player",
+  "categoryName": "Player",
+  "name": "Respawn immediately",
+  "default": false
+ },
+ {
+  "id": "keep_inventory",
+  "type": "bool",
+  "category": "player",
+  "categoryName": "Player",
+  "name": "Keep inventory after death",
+  "default": false
+ },
+ {
+  "id": "lava_source_conversion",
+  "type": "bool",
+  "category": "updates",
+  "categoryName": "World Updates",
+  "name": "Lava converts to source",
+  "description": "When flowing lava is surrounded on two sides by lava sources, it converts into a source.",
+  "default": false
+ },
+ {
+  "id": "limited_crafting",
+  "type": "bool",
+  "category": "player",
+  "categoryName": "Player",
+  "name": "Require recipe for crafting",
+  "description": "If enabled, players will be able to craft only unlocked recipes.",
+  "default": false
+ },
+ {
+  "id": "locator_bar",
+  "type": "bool",
+  "category": "player",
+  "categoryName": "Player",
+  "name": "Enable player Locator Bar",
+  "description": "When enabled, a bar is shown on the screen to indicate the direction of players.",
+  "default": true
+ },
+ {
+  "id": "log_admin_commands",
+  "type": "bool",
+  "category": "chat",
+  "categoryName": "Chat",
+  "name": "Broadcast admin commands",
+  "default": true
+ },
+ {
+  "id": "max_block_modifications",
+  "type": "int",
+  "category": "misc",
+  "categoryName": "Miscellaneous",
+  "name": "Command modification block limit",
+  "description": "The number of blocks that can be changed at once by one command, such as fill or clone.",
+  "default": 32768,
+  "min": 1
+ },
+ {
+  "id": "max_command_forks",
+  "type": "int",
+  "category": "misc",
+  "categoryName": "Miscellaneous",
+  "name": "Command context limit",
+  "description": "Maximum number of contexts that can be used by commands like 'execute as'.",
+  "default": 65536,
+  "min": 0
+ },
+ {
+  "id": "max_command_sequence_length",
+  "type": "int",
+  "category": "misc",
+  "categoryName": "Miscellaneous",
+  "name": "Command chain size limit",
+  "description": "Applies to command block chains and functions.",
+  "default": 65536,
+  "min": 0
+ },
+ {
+  "id": "max_entity_cramming",
+  "type": "int",
+  "category": "mobs",
+  "categoryName": "Mobs",
+  "name": "Entity cramming threshold",
+  "default": 24,
+  "min": 0
+ },
+ {
+  "id": "max_snow_accumulation_height",
+  "type": "int",
+  "category": "updates",
+  "categoryName": "World Updates",
+  "name": "Snow accumulation height",
+  "description": "When it snows, layers of snow form on the ground up to at most this number of layers.",
+  "default": 1,
+  "min": 0,
+  "max": 8
+ },
+ {
+  "id": "mob_drops",
+  "type": "bool",
+  "category": "drops",
+  "categoryName": "Drops",
+  "name": "Drop mob loot",
+  "description": "Controls resource drops from mobs, including Experience Orbs.",
+  "default": true
+ },
+ {
+  "id": "mob_explosion_drop_decay",
+  "type": "bool",
+  "category": "drops",
+  "categoryName": "Drops",
+  "name": "In mob explosions, some blocks won't drop their loot",
+  "description": "Some of the drops from blocks destroyed by explosions caused by mobs are lost in the explosion.",
+  "default": true
+ },
+ {
+  "id": "mob_griefing",
+  "type": "bool",
+  "category": "mobs",
+  "categoryName": "Mobs",
+  "name": "Allow destructive mob actions",
+  "default": true
+ },
+ {
+  "id": "natural_health_regeneration",
+  "type": "bool",
+  "category": "player",
+  "categoryName": "Player",
+  "name": "Regenerate health",
+  "default": true
+ },
+ {
+  "id": "player_movement_check",
+  "type": "bool",
+  "category": "player",
+  "categoryName": "Player",
+  "name": "Do player movement check",
+  "default": true
+ },
+ {
+  "id": "players_nether_portal_creative_delay",
+  "type": "int",
+  "category": "player",
+  "categoryName": "Player",
+  "name": "Player's Nether Portal delay in creative mode",
+  "description": "Time (in ticks) that a creative mode player needs to stand in a Nether Portal before changing dimensions.",
+  "default": 0,
+  "min": 0
+ },
+ {
+  "id": "players_nether_portal_default_delay",
+  "type": "int",
+  "category": "player",
+  "categoryName": "Player",
+  "name": "Player's Nether Portal delay in non-creative mode",
+  "description": "Time (in ticks) that a non-creative mode player needs to stand in a Nether Portal before changing dimensions.",
+  "default": 80,
+  "min": 0
+ },
+ {
+  "id": "players_sleeping_percentage",
+  "type": "int",
+  "category": "player",
+  "categoryName": "Player",
+  "name": "Sleep percentage",
+  "description": "The percentage of players who must be sleeping to skip the night.",
+  "default": 100,
+  "min": 0
+ },
+ {
+  "id": "projectiles_can_break_blocks",
+  "type": "bool",
+  "category": "drops",
+  "categoryName": "Drops",
+  "name": "Projectiles can break blocks",
+  "description": "Controls whether impact projectiles will destroy blocks that are destructible by them.",
+  "default": true
+ },
+ {
+  "id": "pvp",
+  "type": "bool",
+  "category": "player",
+  "categoryName": "Player",
+  "name": "Enable pvp",
+  "description": "Controls whether players are allowed to damage other players.",
+  "default": true
+ },
+ {
+  "id": "raids",
+  "type": "bool",
+  "category": "mobs",
+  "categoryName": "Mobs",
+  "name": "Do raids",
+  "default": true
+ },
+ {
+  "id": "random_tick_speed",
+  "type": "int",
+  "category": "updates",
+  "categoryName": "World Updates",
+  "name": "Random tick speed rate",
+  "default": 3,
+  "min": 0
+ },
+ {
+  "id": "reduced_debug_info",
+  "type": "bool",
+  "category": "misc",
+  "categoryName": "Miscellaneous",
+  "name": "Reduce debug info",
+  "description": "Limits contents of debug screen.",
+  "default": false
+ },
+ {
+  "id": "respawn_radius",
+  "type": "int",
+  "category": "player",
+  "categoryName": "Player",
+  "name": "Respawn location radius",
+  "description": "Controls the size of the area around the spawn point that players can spawn in.",
+  "default": 10,
+  "min": 0
+ },
+ {
+  "id": "send_command_feedback",
+  "type": "bool",
+  "category": "chat",
+  "categoryName": "Chat",
+  "name": "Send command feedback",
+  "default": true
+ },
+ {
+  "id": "show_advancement_messages",
+  "type": "bool",
+  "category": "chat",
+  "categoryName": "Chat",
+  "name": "Announce advancements",
+  "default": true
+ },
+ {
+  "id": "show_death_messages",
+  "type": "bool",
+  "category": "chat",
+  "categoryName": "Chat",
+  "name": "Show death messages",
+  "default": true
+ },
+ {
+  "id": "spawn_mobs",
+  "type": "bool",
+  "category": "spawning",
+  "categoryName": "Spawning",
+  "name": "Spawn mobs",
+  "description": "Some entities might have separate rules.",
+  "default": true
+ },
+ {
+  "id": "spawn_monsters",
+  "type": "bool",
+  "category": "spawning",
+  "categoryName": "Spawning",
+  "name": "Spawn Monsters",
+  "description": "Controls whether monsters naturally spawn.",
+  "default": true
+ },
+ {
+  "id": "spawn_patrols",
+  "type": "bool",
+  "category": "spawning",
+  "categoryName": "Spawning",
+  "name": "Spawn pillager patrols",
+  "default": true
+ },
+ {
+  "id": "spawn_phantoms",
+  "type": "bool",
+  "category": "spawning",
+  "categoryName": "Spawning",
+  "name": "Spawn phantoms",
+  "default": true
+ },
+ {
+  "id": "spawn_wandering_traders",
+  "type": "bool",
+  "category": "spawning",
+  "categoryName": "Spawning",
+  "name": "Spawn Wandering Traders",
+  "default": true
+ },
+ {
+  "id": "spawn_wardens",
+  "type": "bool",
+  "category": "spawning",
+  "categoryName": "Spawning",
+  "name": "Spawn Wardens",
+  "default": true
+ },
+ {
+  "id": "spawner_blocks_work",
+  "type": "bool",
+  "category": "misc",
+  "categoryName": "Miscellaneous",
+  "name": "Enable Spawner Blocks",
+  "default": true
+ },
+ {
+  "id": "spectators_generate_chunks",
+  "type": "bool",
+  "category": "player",
+  "categoryName": "Player",
+  "name": "Allow spectators to generate terrain",
+  "default": true
+ },
+ {
+  "id": "spread_vines",
+  "type": "bool",
+  "category": "updates",
+  "categoryName": "World Updates",
+  "name": "Vines spread",
+  "description": "Controls whether the Vines block spreads randomly to adjacent blocks. Does not affect other types of vine blocks such as Weeping Vines, Twisting Vines, etc.",
+  "default": true
+ },
+ {
+  "id": "tnt_explodes",
+  "type": "bool",
+  "category": "misc",
+  "categoryName": "Miscellaneous",
+  "name": "Allow TNT to be activated and to explode",
+  "default": true
+ },
+ {
+  "id": "tnt_explosion_drop_decay",
+  "type": "bool",
+  "category": "drops",
+  "categoryName": "Drops",
+  "name": "In TNT explosions, some blocks won't drop their loot",
+  "description": "Some of the drops from blocks destroyed by explosions caused by TNT are lost in the explosion.",
+  "default": false
+ },
+ {
+  "id": "universal_anger",
+  "type": "bool",
+  "category": "mobs",
+  "categoryName": "Mobs",
+  "name": "Universal anger",
+  "description": "Angered neutral mobs attack any nearby player, not just the player that angered them. Works best if forgive_dead_players is disabled.",
+  "default": false
+ },
+ {
+  "id": "water_source_conversion",
+  "type": "bool",
+  "category": "updates",
+  "categoryName": "World Updates",
+  "name": "Water converts to source",
+  "description": "When flowing water is surrounded on two sides by water sources, it converts into a source.",
+  "default": true
+ }
+]

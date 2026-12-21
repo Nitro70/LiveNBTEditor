@@ -6,7 +6,7 @@ using LiveNBT.App.Inventory;
 namespace LiveNBT.App;
 
 /// <summary>
-/// A plain text field with a filtered suggestion popup — a search box that never rewrites what you
+/// A plain text field with a filtered suggestion popup: a search box that never rewrites what you
 /// type (unlike WPF's editable ComboBox, which auto-selects/auto-completes and fights typing). Type
 /// to filter <see cref="Suggestions"/>; click or Enter to pick; Down to move into the list; Esc to
 /// dismiss. Nothing is committed until you pick it.
@@ -56,7 +56,7 @@ public partial class SearchBox : UserControl
         ShowSuggestions();
     }
 
-    /// <summary>Clicking into the field shows the (filtered) list right away — no keystroke needed.</summary>
+    /// <summary>Clicking into the field shows the (filtered) list right away, no keystroke needed.</summary>
     private void OnInputGotFocus(object sender, KeyboardFocusChangedEventArgs e) => ShowSuggestions();
 
     private void ShowSuggestions()
@@ -97,7 +97,7 @@ public partial class SearchBox : UserControl
         if (List.SelectedItem is string s) Commit(s);
     }
 
-    // Close the popup when focus leaves the field — unless it moved into the popup's list (Down arrow).
+    // Close the popup when focus leaves the field, unless it moved into the popup's list (Down arrow).
     private void OnInputLostFocus(object sender, KeyboardFocusChangedEventArgs e)
     {
         if (!Pop.IsKeyboardFocusWithin) Pop.IsOpen = false;

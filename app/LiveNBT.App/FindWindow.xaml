@@ -5,7 +5,7 @@
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
         Background="{StaticResource Bg0Brush}" Foreground="{StaticResource TextPrimaryBrush}"
         PreviewKeyDown="OnWindowKeyDown" Closing="OnClosingWindow">
-    <Grid Margin="12">
+    <Grid Margin="16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/><RowDefinition Height="*"/>
@@ -14,17 +14,17 @@
             <ColumnDefinition Width="60"/><ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
 
-        <TextBlock Text="Name" VerticalAlignment="Center"/>
+        <TextBlock Text="Name" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
         <TextBox x:Name="NameBox" Grid.Column="1" Margin="0,2" TextChanged="OnQueryChanged"/>
-        <TextBlock Text="Value" Grid.Row="1" VerticalAlignment="Center"/>
+        <TextBlock Text="Value" Grid.Row="1" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
         <TextBox x:Name="ValueBox" Grid.Row="1" Grid.Column="1" Margin="0,2" TextChanged="OnQueryChanged"/>
 
         <DockPanel Grid.Row="2" Grid.ColumnSpan="2" Margin="0,8,0,0" LastChildFill="False">
             <CheckBox x:Name="RegexCheck" Content="Regex" VerticalAlignment="Center"
                       Checked="OnQueryChanged" Unchecked="OnQueryChanged"/>
             <Button DockPanel.Dock="Right" Content="Find All" Width="72" Click="OnFindAll"/>
-            <Button DockPanel.Dock="Right" Content="Find Next" Width="80" Margin="0,0,8,0"
-                    Click="OnFindNext" IsDefault="True"/>
+            <Button DockPanel.Dock="Right" Content="Find Next" Width="84" Margin="0,0,8,0"
+                    Click="OnFindNext" IsDefault="True" Style="{StaticResource AccentButton}"/>
             <Button DockPanel.Dock="Right" Content="◀ Prev" Width="66" Margin="0,0,8,0" Click="OnFindPrev"/>
         </DockPanel>
 

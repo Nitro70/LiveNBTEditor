@@ -98,6 +98,69 @@ public sealed class NodeViewModel : ViewModelBase
         ? _node.Scalar ?? ""
         : $"{ContainerCount(_node)} entries";
 
+    /// <summary>What the row shows: <see cref="ValueText"/>, with line breaks drawn as a return symbol
+    /// so a multi-line string stays on one row (the tooltip has the full text), capped in length.</summary>
+    public string DisplayText
+    {
+        get
+        {
+            string v = ValueText;
+            if (_node.Type != NbtType.String) return v;
+            if (v.IndexOfAny(['\r', '\n']) >= 0) v = v.Replace("\r\n", "\n").Replace('\r', '\n').Replace("\n", " \u23CE ");
+            return v.Length > 200 ? v[..200] + " …" : v;
+        }
+    }
+
+    // ----- watching (C34): the root and huge subtrees change every tick and would flood the socket -----
+
+    /// <summary>Subtrees with more values than this cannot be watched (the agent also refuses big ones).</summary>
+    public const int WatchNodeLimit = 1000;
+
+    public bool CanWatch => !IsPlaceholder && Path.Length > 0 && CountNodes(_node, WatchNodeLimit + 1) <= WatchNodeLimit;
+
+    /// <summary>Why Watch is off for this row, or null when it is available.</summary>
+    public string? WatchBlockedReason =>
+        IsPlaceholder ? null
+        : Path.Length == 0 ? "The whole root changes every tick. Watch a single value or a small part instead."
+        : CanWatch ? null
+        : $"Too big to watch live (more than {WatchNodeLimit} values). Watch a smaller part of it.";
+
+    public static int CountNodes(NbtNode node, int cap)
+    {
+        int count = 0;
+        var stack = new Stack<NbtNode>();
+        stack.Push(node);
+        while (stack.Count > 0 && count < cap)
+        {
+            NbtNode n = stack.Pop();
+            count++;
+            if (n.Children is { } kids) foreach (var (_, c) in kids) stack.Push(c);
+            else if (n.Items is { } items)
+            {
+                if (n.Type is NbtType.ByteArray or NbtType.IntArray or NbtType.LongArray) count += items.Count;
+                else foreach (var c in items) stack.Push(c);
+            }
+        }
+        return count;
+    }
+
+    // ----- filter, live change pulse, inline editor hint -----
+
+    private bool _isFilterMatch;
+    /// <summary>The filter text matches this row's name (highlighted).</summary>
+    public bool IsFilterMatch { get => _isFilterMatch; set => Set(ref _isFilterMatch, value); }
+
+    private bool _justChanged;
+    /// <summary>Flips true when the game changed this value since the last sync; the row pulses once.</summary>
+    public bool JustChanged { get => _justChanged; private set => Set(ref _justChanged, value); }
+
+    /// <summary>Off under Reduce motion, and in tests that do not care.</summary>
+    public static bool ChangePulseEnabled { get; set; } = true;
+
+    private string? _editError;
+    /// <summary>Shown under the inline editor when the typed text is not a valid value (range, decimal dot).</summary>
+    public string? EditError { get => _editError; set => Set(ref _editError, value); }
+
     public bool IsExpanded
     {
         get => _isExpanded;
@@ -116,7 +179,7 @@ public sealed class NodeViewModel : ViewModelBase
         get => _isEditing;
         set
         {
-            if (Set(ref _isEditing, value) && !value) ConflictHint = false;
+            if (Set(ref _isEditing, value) && !value) { ConflictHint = false; EditError = null; }
         }
     }
 
@@ -136,7 +199,7 @@ public sealed class NodeViewModel : ViewModelBase
         }
     }
 
-    /// <summary>Expand without firing the per-node refresh callback — used by bulk expand-all,
+    /// <summary>Expand without firing the per-node refresh callback, used by bulk expand-all,
     /// where one request per node would be a storm (the 2 s whole-root poll keeps data fresh).</summary>
     public void ExpandSilently()
     {
@@ -169,15 +232,34 @@ public sealed class NodeViewModel : ViewModelBase
     /// descendant expansion/editing state survives 5 Hz watch updates.</summary>
     public void ApplyUpdate(NbtNode fresh)
     {
-        bool valueChanged = _node.Scalar != fresh.Scalar;
+        NbtNode old = _node;
+        bool valueChanged = old.Scalar != fresh.Scalar;
+        bool shapeChanged = old.Type != fresh.Type || ContainerCount(old) != ContainerCount(fresh);
         _node = fresh;
         if (IsEditing && valueChanged) ConflictHint = true;
-        Raise(nameof(ValueText));
-        Raise(nameof(TypeGlyph));
-        Raise(nameof(CanEdit));
-        Raise(nameof(ToolTipText));
-        Raise(nameof(CanAddChild));
-        Raise(nameof(CanEditSnbt));
+        // raise only what moved: the 2 s poll merges into every materialized row
+        if (valueChanged || shapeChanged)
+        {
+            Raise(nameof(ValueText));
+            Raise(nameof(DisplayText));
+            Raise(nameof(TypeGlyph));
+            Raise(nameof(CanEdit));
+            Raise(nameof(ToolTipText));
+            Raise(nameof(CanAddChild));
+            Raise(nameof(CanEditSnbt));
+            if (valueChanged && ChangePulseEnabled && NbtTypes.IsScalar(fresh.Type) && !IsEditing)
+            {
+                JustChanged = false;   // false then true so the pulse re-runs on every change
+                JustChanged = true;
+            }
+        }
+        if (shapeChanged && Children is not null)
+        {
+            Raise(nameof(CanWatch));
+            Raise(nameof(WatchBlockedReason));
+        }
+        if (!valueChanged && !shapeChanged && fresh.Type is NbtType.ByteArray or NbtType.IntArray or NbtType.LongArray)
+            Raise(nameof(ToolTipText));   // same length, maybe other elements: the preview lives in the tooltip
         if (Children is null) return;
         if (!_materialized)
         {
@@ -204,7 +286,7 @@ public sealed class NodeViewModel : ViewModelBase
         {
             // Match by NAME, not position. Vanilla can reorder a compound's keys or insert new ones
             // when it re-serializes (e.g. an item reload after an inventory edit); positional
-            // matching would then REPLACE every child past the first change — collapsing anything
+            // matching would then REPLACE every child past the first change, collapsing anything
             // expanded. Reusing the same VM for a surviving key keeps its expansion/selection state.
             var byName = new Dictionary<string, NodeViewModel>(StringComparer.Ordinal);
             foreach (var vm in Children) byName.TryAdd(vm.Name, vm);
@@ -226,7 +308,7 @@ public sealed class NodeViewModel : ViewModelBase
         }
         else if (_node.Items is not null)
         {
-            // lists/arrays are positional — elements have no stable name identity
+            // lists/arrays are positional: elements have no stable name identity
             for (int i = 0; i < _node.Items.Count; i++)
             {
                 if (i < Children.Count && Children[i].Type == _node.Items[i].Type)
@@ -245,7 +327,7 @@ public sealed class NodeViewModel : ViewModelBase
     }
 
     /// <summary>Rearrange the Children collection in place to match <paramref name="desired"/> by
-    /// reference — moving/inserting existing VM instances (never rebuilding them) so WPF keeps each
+    /// reference, moving/inserting existing VM instances (never rebuilding them) so WPF keeps each
     /// row's expansion. Trailing VMs no longer present are trimmed.</summary>
     private void ReconcileOrder(List<NodeViewModel> desired)
     {

@@ -7,7 +7,7 @@ namespace LiveNBT.Tests;
 /// <summary>
 /// The live 2s poll merges fresh server data into the existing tree via NodeViewModel.ApplyUpdate.
 /// These pin the property that an expanded compound survives the game re-serializing it (reordered
-/// keys, an inserted/removed key) without collapsing — the reused VM instance keeps its expansion.
+/// keys, an inserted/removed key) without collapsing: the reused VM instance keeps its expansion.
 /// </summary>
 public class NodeViewModelMergeTests
 {

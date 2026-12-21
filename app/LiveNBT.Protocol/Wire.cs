@@ -55,7 +55,7 @@ public static class Wire
                 {
                     value = NbtNodeJson.Parse(v);   // claims to be a node: parse strictly
                 }
-                // else: non-node value (e.g. roots reply) — caller reads RawValue
+                // else: non-node value (e.g. roots reply): caller reads RawValue
             }
             return new ServerMessage
             {
@@ -69,6 +69,8 @@ public static class Wire
                 RawValue = rawValue,
                 Root = root.TryGetProperty("root", out var r) && r.ValueKind == JsonValueKind.String ? r.GetString() : null,
                 Path = root.TryGetProperty("path", out var p) && p.ValueKind == JsonValueKind.String ? p.GetString() : null,
+                Code = root.TryGetProperty("code", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() : null,
+                Raw = json,
             };
         }
     }

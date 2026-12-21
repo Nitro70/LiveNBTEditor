@@ -1,76 +1,86 @@
+using System.ComponentModel;
 using System.Windows;
-using System.Windows.Threading;
-using LiveNBT.App.Inventory;
+using System.Windows.Input;
+using LiveNBT.App.Services;
 using LiveNBT.App.ViewModels;
 
 namespace LiveNBT.App;
 
+/// <summary>The inventory editor in its own window (Ctrl+I in the tree editor, Open in window on the
+/// Inventory page). One window per player: <see cref="ShowFor"/> brings an open one forward instead
+/// of stacking copies that each poll the game. The title names the player.</summary>
 public partial class InventoryWindow : Window
 {
-    private readonly InventoryViewModel _vm;
-    private readonly DispatcherTimer _poll = new() { Interval = TimeSpan.FromSeconds(2) };
-    private bool _closed;
-    private bool _refreshBusy;
+    private static readonly Dictionary<string, InventoryWindow> Open = new(StringComparer.Ordinal);
+    private bool _warnedAboutDrafts;
 
     public InventoryWindow(InventoryViewModel vm)
     {
         InitializeComponent();
         WindowTheming.UseDarkTitleBar(this);
-        _vm = vm;
         DataContext = vm;
-        _poll.Tick += async (_, _) =>
+        Title = TitleFor(vm);
+        Loaded += async (_, _) => await Editor.StartAsync();
+        Closed += (_, _) =>
         {
-            if (_refreshBusy || LiveRefreshBox.IsChecked != true) return;   // never pile up slow refreshes
-            _refreshBusy = true;
-            try { await _vm.RefreshAsync(); }
-            finally { _refreshBusy = false; }
+            Editor.Stop();
+            if (Open.TryGetValue(vm.Root, out var w) && ReferenceEquals(w, this)) Open.Remove(vm.Root);
         };
-        // don't start the poll if the window was closed while the initial load was still in flight
-        Loaded += async (_, _) => { await _vm.LoadAsync(); if (!_closed) _poll.Start(); };
-        Closed += (_, _) => { _closed = true; _poll.Stop(); };
     }
 
-    private void OnSlotClick(object sender, RoutedEventArgs e)
+    private InventoryViewModel Vm => (InventoryViewModel)DataContext;
+
+    /// <summary>"Inventory: Steve".</summary>
+    public static string TitleFor(InventoryViewModel vm) => $"Inventory: {vm.PlayerName}";
+
+    /// <summary>Open the inventory window for a player root ("inventory:Steve"), or bring the open one forward.</summary>
+    public static InventoryWindow ShowFor(Window? owner, IServerSession session, string inventoryRoot,
+        IReadOnlyList<string> itemIds, IReadOnlyList<string> enchantmentIds)
     {
-        if ((sender as FrameworkElement)?.Tag is SlotItem slot) _vm.SelectedSlot = slot;
+        if (Open.TryGetValue(inventoryRoot, out InventoryWindow? existing) && existing.IsLoaded)
+        {
+            if (existing.WindowState == WindowState.Minimized) existing.WindowState = WindowState.Normal;
+            existing.Activate();
+            return existing;
+        }
+        var w = new InventoryWindow(new InventoryViewModel(session, inventoryRoot, itemIds, enchantmentIds)) { Owner = owner };
+        Open[inventoryRoot] = w;
+        w.Show();
+        return w;
     }
 
-    private void OnAddEnchant(object sender, RoutedEventArgs e)
+    protected override void OnClosing(CancelEventArgs e)
     {
-        if (_vm.SelectedSlot is { } slot) AddEnchantFromBox(slot);
+        // unapplied slot edits are not dropped silently: the first close explains, the second one
+        // closes. Never block the app itself from closing.
+        bool appClosing = _ownerClosing || Dispatcher.HasShutdownStarted || Application.Current is null;
+        if (Vm.HasDirty && !_warnedAboutDrafts && !appClosing)
+        {
+            _warnedAboutDrafts = true;
+            e.Cancel = true;
+            Vm.Status = $"{Vm.DirtySummary} Click Apply all or Discard, or close again to drop them.";
+            return;
+        }
+        base.OnClosing(e);
     }
 
-    /// <summary>Add whatever is in the enchant box (or update the level of an existing entry) and
-    /// clear it. Shared by the Add button and Apply, so a typed-but-not-"Added" enchant still applies.</summary>
-    private void AddEnchantFromBox(SlotItem slot)
+    private bool _ownerClosing;
+
+    protected override void OnSourceInitialized(EventArgs e)
     {
-        string id = EnchBox.Text.Trim();
-        if (id.Length == 0) return;
-        int level = int.TryParse(EnchLevelBox.Text, out int l) ? l : 1;
-        Enchantment? existing = slot.Enchantments.FirstOrDefault(
-            en => string.Equals(en.Id, id, StringComparison.OrdinalIgnoreCase));
-        if (existing is null)
-            slot.Enchantments.Add(new Enchantment(id, level));
-        else if (existing.Level != level)
-            slot.Enchantments[slot.Enchantments.IndexOf(existing)] = existing with { Level = level };
-        EnchBox.Text = "";
+        base.OnSourceInitialized(e);
+        if (Owner is { } owner) owner.Closing += (_, _) => _ownerClosing = true;
     }
 
-    private void OnRemoveEnchant(object sender, RoutedEventArgs e)
+    private void OnWindowKeyDown(object sender, KeyEventArgs e)
     {
-        if ((sender as FrameworkElement)?.Tag is Enchantment ench && _vm.SelectedSlot is { } slot)
-            slot.Enchantments.Remove(ench);
-    }
-
-    private async void OnApply(object sender, RoutedEventArgs e)
-    {
-        if (_vm.SelectedSlot is not { } slot) return;
-        AddEnchantFromBox(slot);   // also apply an enchant the user typed but didn't click "Add" for
-        await _vm.ApplyAsync(slot);
-    }
-
-    private async void OnClear(object sender, RoutedEventArgs e)
-    {
-        if (_vm.SelectedSlot is { } slot) await _vm.ClearAsync(slot);
+        // Esc closes, unless a text box (item or enchantment search) is using it, or the selected
+        // slot has edits (then the editor reverts them first)
+        if (e.Key == Key.Escape && Keyboard.FocusedElement is not System.Windows.Controls.Primitives.TextBoxBase
+            && Vm.SelectedSlot is not { IsDirty: true })
+        {
+            e.Handled = true;
+            Close();
+        }
     }
 }

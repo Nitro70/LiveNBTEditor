@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\LiveNBT.Protocol\LiveNBT.Protocol.csproj" />
+    <ProjectReference Include="..\LiveNBT.Setup\LiveNBT.Setup.csproj" />
     <!-- reads the Minecraft process command line (WMI) for the one-click Attach flow -->
     <PackageReference Include="System.Management" Version="8.0.0" />
   </ItemGroup>
@@ -10,13 +11,23 @@
        (or copy mod\build\libs\livenbt-agent-*.jar here); Condition keeps dev builds working without it. -->
   <ItemGroup>
     <EmbeddedResource Include="Resources\livenbt-agent.jar" Condition="Exists('Resources\livenbt-agent.jar')" />
+    <EmbeddedResource Include="Resources\livenbt-release.json" Condition="Exists('Resources\livenbt-release.json')" />
   </ItemGroup>
 
-  <!-- Full vanilla 26.3 item + enchantment ids, so the dropdowns are populated with the whole game
+  <!-- Full vanilla 26.4.1 item + enchantment ids, so the dropdowns are populated with the whole game
        even before/without a live registry fetch. Regenerate from a connected server if MC updates. -->
   <ItemGroup>
     <EmbeddedResource Include="Resources\items.txt" />
     <EmbeddedResource Include="Resources\enchantments.txt" />
+  </ItemGroup>
+
+  <!-- The agent mod template (templates/agent-mod), so "New agent mod from template" works from an
+       installed app. Build outputs of the template are excluded. -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\templates\agent-mod\**\*"
+                      Exclude="..\..\templates\agent-mod\build\**;..\..\templates\agent-mod\.gradle\**;..\..\templates\agent-mod\run\**"
+                      LogicalName="AgentModTemplate/%(RecursiveDir)%(Filename)%(Extension)"
+                      WithCulture="false" />
   </ItemGroup>
 
   <PropertyGroup>
@@ -25,7 +36,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
-    <Version>0.5.0</Version>
+    <Version>0.7.0</Version>
   </PropertyGroup>
 
 </Project>

@@ -5,7 +5,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 /**
  * Counts authenticated LiveNBT clients currently connected. The java-agent weaves
  * {@code Gui.isPausing()} to return false while {@link #anyConnected()} is true, so singleplayer
- * never pauses while the editor is attached — edits apply and sync live in-game without the user
+ * never pauses while the editor is attached: edits apply and sync live in-game without the user
  * having to Open to LAN. Touched from WS threads (connect/disconnect) and the client render thread
  * (the woven read), so it's an {@link AtomicInteger}.
  */

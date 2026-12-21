@@ -1,0 +1,3 @@
+# staged by build.ps1 (build artifacts)
+*.jar
+*.json

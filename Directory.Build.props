@@ -1,0 +1,9 @@
+<Project>
+  <!-- Release builds carry no build-machine paths: no PDB path in the binaries, source paths mapped
+       to /_/, and byte-for-byte reproducible output. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
+    <Deterministic>true</Deterministic>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+</Project>

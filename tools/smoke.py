@@ -32,7 +32,7 @@ async def request(ws, op, **kwargs):
         return await asyncio.wait_for(await_reply(), 15)  # asyncio.timeout needs 3.11+
     except asyncio.TimeoutError:
         raise RuntimeError(
-            f"{op}: no reply in 15s — if singleplayer, the game pauses when unfocused; "
+            f"{op}: no reply in 15s. If singleplayer, the game pauses when unfocused; "
             "press F3+P in-game or set pauseOnLostFocus:false in options.txt") from None
 
 
@@ -59,7 +59,7 @@ async def main():
         print(f"abilities.mayfly: {mayfly['v']} -> {new['v']} (check in-game: double-tap space)")
 
         await request(ws, "watch", root=root, path="Pos")
-        print("watching Pos for 5s — walk around in-game:")
+        print("watching Pos for 5s, walk around in-game:")
 
         async def watch_pos():
             while True:

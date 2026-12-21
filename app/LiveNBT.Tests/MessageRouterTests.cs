@@ -7,23 +7,24 @@ namespace LiveNBT.Tests;
 public class MessageRouterTests
 {
     [Fact]
-    public void ReplyResolvesPendingRequest()
+    public async Task ReplyResolvesPendingRequest()
     {
         var router = new MessageRouter();
         var (id, task) = router.NewRequest();
         router.OnIncoming($$"""{"id":{{id}},"ok":true}""");
         Assert.True(task.IsCompletedSuccessfully);
-        Assert.True(task.Result.Ok);
+        Assert.True((await task).Ok);
     }
 
     [Fact]
-    public void ErrorReplyCarriesMessage()
+    public async Task ErrorReplyCarriesMessage()
     {
         var router = new MessageRouter();
         var (id, task) = router.NewRequest();
         router.OnIncoming($$"""{"id":{{id}},"ok":false,"error":"boom"}""");
-        Assert.False(task.Result.Ok);
-        Assert.Equal("boom", task.Result.Error);
+        ServerMessage reply = await task;
+        Assert.False(reply.Ok);
+        Assert.Equal("boom", reply.Error);
     }
 
     [Fact]

@@ -1,5 +1,54 @@
 # Changelog
 
+## v0.7.0
+
+Minecraft 26.4.1 support and a big usability rework. Agent and app both change: update both.
+
+### Added
+- **New layout.** A grouped sidebar (Live, Tools, App) replaces the crowded top bar, with a
+  connection card on top, Ctrl+1 to Ctrl+9 for pages, and a compact icons-only mode.
+- **Command palette** (Ctrl+K or Ctrl+Shift+P): search every page and action by name.
+- **Player page**: game mode by name (Survival, Creative, Adventure, Spectator), health, hunger,
+  saturation and XP, abilities with plain labels, fly and walk speed, teleport with saved spots,
+  last death and other players, effects with readable names, levels and countdowns, quick actions
+  (heal, feed, extinguish, refill air, clear effects) and copy-as-command everywhere.
+- **World page**: difficulty by name with the lock, time of day on a sky dial with presets and an
+  exact box (ticks or `18:30`, `7am`, `noon`), day number and moon phase, weather with a live
+  countdown, game rules grouped with readable names, search (old names like `keepInventory`
+  work too), defaults and reset, world border and spawn.
+- **Agent mods page**: inspect any jar, inject a Java agent mod into the running game or a local
+  server with no mod loader, install it permanently, and start your own from the built-in
+  template (`templates/agent-mod`, guide in `docs/agent-mods.md`). Fabric, Forge, NeoForge and
+  Paper jars are recognised and explained instead of failing.
+- **Install and updates page** and a new installer (`LiveNBT-Setup.exe`, plus
+  `LiveNBT-Setup-linux` for servers): install into this PC or a server folder, patch start scripts
+  where possible and print the exact line for MCSManager, systemd and hosting panels, list every
+  release from GitHub with whether it supports your Minecraft version.
+- Connection states you can read: Waiting for Minecraft, Waiting for a world, Reconnecting with a
+  countdown, Wrong access key with Fix token. A picker when several games or servers run.
+- Toasts with actions, an Activity log, Copy diagnostics, animations everywhere with a Reduce
+  motion switch, an app Settings page, a rewritten Help page, single instance.
+- Inventory editor: unapplied edits are kept per slot, conflicts with in-game changes are shown,
+  armor and offhand labels, count buttons, tooltips, shortcuts, and Apply and Clear are undoable.
+- Agent: live game mode and effect changes the way `/gamemode` and `/effect` do them,
+  `time.dayTime`, `weather.state`, game rule names and ranges in the registry, session and version
+  info, plain error messages with codes, watch throttling, array element paths, and join and
+  leave pushes.
+
+### Changed
+- Updated for **Minecraft Java 26.4.1**; the bundled item list has the 28 new items.
+
+### Fixed
+- Undo could write one world's values into another after switching worlds on the same port.
+- Watches were dropped on every reconnect; a wrong token retried forever.
+- An edit the game threw away looked like a success.
+- Armor and offhand slots were always empty and edits to them were lost on 26.4.1.
+- A bad item id emptied the slot and still reported success.
+- Attach picked an arbitrary game when several ran, and read the wrong folder for Prism and
+  MultiMC instances.
+- The installer missed the Microsoft Store launcher's profiles, gave profiles with their own game
+  folder a different token, and could overwrite an existing app profile's token.
+
 ## v0.5.0
 
 Minecraft 26.3 support.

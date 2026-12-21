@@ -1,0 +1,555 @@
+<UserControl x:Class="LiveNBT.App.Views.ModsPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:shell="clr-namespace:LiveNBT.App.Shell"
+             shell:ShellPage.FillsViewport="True"
+             xmlns:mods="clr-namespace:LiveNBT.App.Mods"
+             Foreground="{StaticResource TextPrimaryBrush}"
+             FontSize="13"
+             AllowDrop="True"
+             DragEnter="OnDragEnter" DragOver="OnDragOver" DragLeave="OnDragLeave" Drop="OnDrop">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="Vis"/>
+        <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+
+        <!-- page-local styles (Theme.xaml stays owned by the shell) -->
+        <Style x:Key="Card" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource Bg1Brush}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource BorderSubtleBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Padding" Value="16,14"/>
+            <Setter Property="Margin" Value="0,0,0,12"/>
+        </Style>
+        <Style x:Key="ModCard" TargetType="Border" BasedOn="{StaticResource Card}">
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="BorderBrush" Value="{StaticResource BorderHoverBrush}"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="SectionTitle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="15"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Margin" Value="0,0,0,6"/>
+        </Style>
+        <Style x:Key="Secondary" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+        <Style x:Key="Badge" TargetType="Border">
+            <Setter Property="CornerRadius" Value="9"/>
+            <Setter Property="Padding" Value="8,1,8,2"/>
+            <Setter Property="Margin" Value="0,0,6,0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Background" Value="{StaticResource Bg3Brush}"/>
+        </Style>
+        <Style x:Key="BadgeText" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}"/>
+        </Style>
+        <Style x:Key="IconButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="Padding" Value="7,5"/>
+            <Setter Property="FontFamily" Value="{StaticResource IconFont}"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}"/>
+        </Style>
+        <Style x:Key="LinkButton" TargetType="Button">
+            <Setter Property="Foreground" Value="{StaticResource AccentHoverBrush}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <TextBlock x:Name="T" Text="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}"/>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="T" Property="TextDecorations" Value="Underline"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Mono" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+            <Setter Property="FontFamily" Value="Consolas"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="IsReadOnly" Value="True"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="Background" Value="{StaticResource Bg0Brush}"/>
+        </Style>
+        <!-- selectable read-only text without the input-box chrome (SHA-256, paths, class names) -->
+        <Style x:Key="SelectableText" TargetType="TextBox">
+            <Setter Property="IsReadOnly" Value="True"/>
+            <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}"/>
+            <Setter Property="CaretBrush" Value="{StaticResource TextPrimaryBrush}"/>
+            <Setter Property="SelectionBrush" Value="{StaticResource AccentBrush}"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="FontFamily" Value="Consolas"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <ScrollViewer x:Name="PART_ContentHost" Focusable="False" Padding="0"
+                                      HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled"/>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- a read-only key/value list used by Details and the download review -->
+        <DataTemplate x:Key="KeyValueRow">
+            <Grid Margin="0,2">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="170"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{Binding Key}" Foreground="{StaticResource TextSecondaryBrush}"/>
+                <TextBox Grid.Column="1" Text="{Binding Value, Mode=OneWay}" Style="{StaticResource SelectableText}" VerticalAlignment="Center"/>
+            </Grid>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <Grid Background="{StaticResource Bg0Brush}">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="28,22,28,28" MaxWidth="1100">
+
+                <!-- ===== header ===== -->
+                <Grid Margin="0,0,0,16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xEA86;" FontFamily="{StaticResource IconFont}" FontSize="22" VerticalAlignment="Center"
+                                       Foreground="{StaticResource AccentHoverBrush}" Margin="0,2,10,0"/>
+                            <TextBlock Text="Agent mods" FontSize="24" FontWeight="SemiBold"/>
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource Secondary}" Margin="0,4,0,0" MaxWidth="680" HorizontalAlignment="Left"
+                                   Text="Load Java agent mods into vanilla Minecraft with no mod loader, using the same attach method LiveNBT itself uses. Fabric, Forge and NeoForge mods and server plugins still need their loader; this page tells you which is which."/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
+                        <Button Content="Open folder" Margin="0,0,8,0" Click="OnOpenFolder"
+                                ToolTip="Open the mods library folder (%APPDATA%\LiveNBT\mods)"/>
+                        <Button Style="{StaticResource AccentButton}" Click="OnAddJar" ToolTip="Pick one or more .jar files to add. You can also drop jars onto this page.">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE710;" FontFamily="{StaticResource IconFont}" FontSize="12" VerticalAlignment="Center" Margin="0,1,8,0"/>
+                                <TextBlock Text="Add mod jar"/>
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+
+                <!-- ===== target game ===== -->
+                <Border Style="{StaticResource Card}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <TextBlock Text="Inject into" VerticalAlignment="Center" Margin="0,0,12,0" FontWeight="SemiBold"/>
+                        <Grid Grid.Column="1">
+                            <ComboBox x:Name="GameBox" ItemsSource="{Binding Games}" SelectedItem="{Binding SelectedGame}"
+                                      MinWidth="300" HorizontalAlignment="Stretch" IsEnabled="{Binding HasGame}"
+                                      ToolTip="Running Minecraft clients and dedicated servers found on this PC">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold"/>
+                                            <TextBlock Text="{Binding Place, StringFormat='  {0}'}" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                            <TextBlock Text="{Binding Target.Pid, StringFormat='  pid {0}'}" Foreground="{StaticResource TextDisabledBrush}"/>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                            <!-- empty list: say so inside the box instead of showing a blank dropdown -->
+                            <TextBlock Text="No running game found. Start Minecraft or a server, then refresh." Margin="12,0,30,0"
+                                       VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{StaticResource TextSecondaryBrush}"
+                                       TextTrimming="CharacterEllipsis">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasGame}" Value="False">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Grid>
+                        <Button Grid.Column="2" Style="{StaticResource IconButton}" Content="&#xE72C;" Margin="8,0,0,0"
+                                Click="OnRefreshGames" ToolTip="Look for running games again"/>
+                        <StackPanel Grid.Row="1" Grid.ColumnSpan="3" Margin="0,8,0,0">
+                            <TextBlock Text="{Binding GameStatus}" Style="{StaticResource Secondary}"/>
+                            <TextBlock Text="{Binding GameWarning}" Style="{StaticResource Secondary}" Foreground="{StaticResource TextPrimaryBrush}"
+                                       Visibility="{Binding HasGameWarning, Converter={StaticResource Vis}}" Margin="0,4,0,0"/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- ===== review panel (download check, or a non-agent jar explained) ===== -->
+                <Border Style="{StaticResource Card}" BorderBrush="{StaticResource AccentSoftBrush}" BorderThickness="1"
+                        Visibility="{Binding HasReview, Converter={StaticResource Vis}}">
+                    <StackPanel>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="{Binding ReviewTitle}" Style="{StaticResource SectionTitle}"/>
+                            <Border Grid.Column="1" Style="{StaticResource Badge}" Background="{StaticResource AccentSoftBrush}">
+                                <TextBlock Text="{Binding Review.KindLabel}" Style="{StaticResource BadgeText}"/>
+                            </Border>
+                        </Grid>
+                        <TextBlock Text="{Binding Review.Explanation}" Style="{StaticResource Secondary}" Margin="0,0,0,10"/>
+                        <ItemsControl ItemsSource="{Binding ReviewRows}" ItemTemplate="{StaticResource KeyValueRow}" Margin="0,0,0,8"/>
+                        <ItemsControl ItemsSource="{Binding Review.Warnings}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Orientation="Horizontal" Margin="0,2">
+                                        <TextBlock Text="&#xE7BA;" FontFamily="{StaticResource IconFont}" Margin="0,2,8,0"/>
+                                        <TextBlock Text="{Binding}" TextWrapping="Wrap" MaxWidth="900"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Style="{StaticResource Secondary}" Margin="0,8,0,0"
+                                   Visibility="{Binding ReviewIsDownload, Converter={StaticResource Vis}}"
+                                   Text="Nothing has run. If the site lists a SHA-256 for this file, compare it with the one above before you add it."/>
+                        <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                            <Button Style="{StaticResource AccentButton}" Content="Add to library" Margin="0,0,8,0" Click="OnAcceptReview"
+                                    Visibility="{Binding ReviewCanAdd, Converter={StaticResource Vis}}"/>
+                            <Button Content="Dismiss" Click="OnDismissReview"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- ===== empty state ===== -->
+                <Border Style="{StaticResource Card}" Padding="28,30" Visibility="{Binding NoMods, Converter={StaticResource Vis}}">
+                    <StackPanel HorizontalAlignment="Center" MaxWidth="560">
+                        <TextBlock Text="&#xEA86;" FontFamily="{StaticResource IconFont}" FontSize="40" HorizontalAlignment="Center"
+                                   Foreground="{StaticResource TextDisabledBrush}" Margin="0,0,0,12"/>
+                        <TextBlock Text="No agent mods yet" FontSize="17" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                        <TextBlock Style="{StaticResource Secondary}" TextAlignment="Center" Margin="0,8,0,16"
+                                   Text="Agent mods are Java agent jars that change Minecraft while it runs, with no Fabric or Forge needed. Add one you made or downloaded, then inject it into a running game or install it so it loads every time."/>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                            <Button Style="{StaticResource AccentButton}" Content="Add mod jar" Margin="0,0,8,0" Click="OnAddJar"/>
+                            <Button Content="New agent mod from template" Click="OnShowTemplate"/>
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource Secondary}" HorizontalAlignment="Center" Margin="0,14,0,0" Text="Or drop .jar files anywhere on this page."/>
+                    </StackPanel>
+                </Border>
+
+                <!-- ===== library ===== -->
+                <Grid Margin="2,4,0,8" Visibility="{Binding HasMods, Converter={StaticResource Vis}}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Style="{StaticResource SectionTitle}" VerticalAlignment="Center">
+                        <Run Text="Library"/>
+                        <Run Text="{Binding Mods.Count, Mode=OneWay}" Foreground="{StaticResource TextSecondaryBrush}"/>
+                    </TextBlock>
+                    <Button Grid.Column="1" Content="Install all enabled permanently" Click="OnInstallEnabled"
+                            ToolTip="Make every enabled mod load each time the game or server starts"/>
+                </Grid>
+
+                <ItemsControl ItemsSource="{Binding Mods}" Visibility="{Binding HasMods, Converter={StaticResource Vis}}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type mods:ModCardViewModel}">
+                            <Border>
+                                <Border.Style>
+                                    <Style TargetType="Border" BasedOn="{StaticResource ModCard}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Enabled}" Value="False">
+                                                <Setter Property="Opacity" Value="0.62"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Width="40" Height="40" CornerRadius="8" Background="{StaticResource Bg2Brush}" Margin="0,2,14,0" VerticalAlignment="Top">
+                                            <TextBlock Text="&#xEA86;" FontFamily="{StaticResource IconFont}" FontSize="18" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                       Foreground="{StaticResource AccentHoverBrush}"/>
+                                        </Border>
+                                        <StackPanel Grid.Column="1">
+                                            <WrapPanel>
+                                                <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                                <TextBlock Text="{Binding Version}" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                                <Border Style="{StaticResource Badge}" Background="{StaticResource AccentSoftBrush}">
+                                                    <TextBlock Text="{Binding KindLabel}" Style="{StaticResource BadgeText}"/>
+                                                </Border>
+                                                <Border Style="{StaticResource Badge}">
+                                                    <TextBlock Text="{Binding SideLabel}" Style="{StaticResource BadgeText}"/>
+                                                </Border>
+                                                <Border Style="{StaticResource Badge}" Visibility="{Binding HasWarnings, Converter={StaticResource Vis}}">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock Text="&#xE7BA;" FontFamily="{StaticResource IconFont}" FontSize="10" Margin="0,2,5,0"/>
+                                                        <TextBlock Text="Check details" Style="{StaticResource BadgeText}"/>
+                                                    </StackPanel>
+                                                </Border>
+                                            </WrapPanel>
+                                            <TextBlock Text="{Binding Description}" Style="{StaticResource Secondary}" Margin="0,5,0,0" Foreground="{StaticResource TextPrimaryBrush}"/>
+                                            <WrapPanel Margin="0,6,0,0">
+                                                <StackPanel Orientation="Horizontal" Margin="0,0,14,0">
+                                                    <TextBlock FontFamily="{StaticResource IconFont}" FontSize="12" Margin="0,2,6,0">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="Text" Value="&#xE946;"/>
+                                                                <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding VersionMatches}" Value="True">
+                                                                        <Setter Property="Text" Value="&#xE73E;"/>
+                                                                        <Setter Property="Foreground" Value="{StaticResource AccentHoverBrush}"/>
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding VersionMismatch}" Value="True">
+                                                                        <Setter Property="Text" Value="&#xE7BA;"/>
+                                                                        <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                    <TextBlock Text="{Binding VersionText}" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                                </StackPanel>
+                                                <TextBlock Text="{Binding FileLine}" Foreground="{StaticResource TextDisabledBrush}"/>
+                                            </WrapPanel>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top" Margin="12,0,0,0">
+                                            <Button Style="{StaticResource AccentButton}" Click="OnInject" IsEnabled="{Binding CanInject}" Margin="0,0,6,0"
+                                                    ToolTip="{Binding InjectTooltip}" ToolTipService.ShowOnDisabled="True">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="&#xE768;" FontFamily="{StaticResource IconFont}" FontSize="11" VerticalAlignment="Center" Margin="0,1,7,0"/>
+                                                    <TextBlock Text="Inject now"/>
+                                                </StackPanel>
+                                            </Button>
+                                            <Button Content="Install permanently" Click="OnInstall" IsEnabled="{Binding CanInstall}" Margin="0,0,6,0"
+                                                    ToolTip="{Binding InstallTooltip}" ToolTipService.ShowOnDisabled="True"/>
+                                            <ToggleButton Content="Details" IsChecked="{Binding ShowDetails}" Margin="0,0,2,0"
+                                                          Template="{StaticResource FlatButtonTemplate}" Padding="11,5"
+                                                          Background="{StaticResource Bg2Brush}" BorderBrush="{StaticResource BorderBrush}"
+                                                          Foreground="{StaticResource TextPrimaryBrush}"/>
+                                            <Button Style="{StaticResource IconButton}" Content="&#xE74D;" Click="OnRemove" ToolTip="Remove from the library (Recycle Bin)"/>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <!-- confirm before injecting -->
+                                    <Border Margin="54,12,0,0" Padding="12,10" CornerRadius="6" Background="{StaticResource Bg2Brush}"
+                                            Visibility="{Binding HasPendingWarning, Converter={StaticResource Vis}}">
+                                        <StackPanel>
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="&#xE7BA;" FontFamily="{StaticResource IconFont}" Margin="0,2,8,0"/>
+                                                <TextBlock Text="Before you inject" FontWeight="SemiBold"/>
+                                            </StackPanel>
+                                            <TextBlock Text="{Binding PendingWarning}" TextWrapping="Wrap" Margin="0,6,0,10"/>
+                                            <StackPanel Orientation="Horizontal">
+                                                <Button Style="{StaticResource AccentButton}" Content="Inject anyway" Margin="0,0,8,0" Click="OnInjectConfirmed"/>
+                                                <Button Content="Cancel" Click="OnInjectCancel"/>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <!-- result / failure -->
+                                    <TextBlock Text="{Binding LastResult}" Margin="54,10,0,0" Foreground="{StaticResource AccentHoverBrush}" TextWrapping="Wrap"
+                                               Visibility="{Binding HasLastResult, Converter={StaticResource Vis}}"/>
+                                    <Border Margin="54,10,0,0" Padding="12,10" CornerRadius="6" Background="{StaticResource Bg2Brush}"
+                                            BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                                            Visibility="{Binding HasFailure, Converter={StaticResource Vis}}">
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding FailureMessage}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <TextBlock Text="{Binding FailureHint}" Margin="54,8,0,0" TextWrapping="Wrap"
+                                               Visibility="{Binding HasFailureHint, Converter={StaticResource Vis}}"/>
+                                    <Expander Header="Attacher output" Margin="54,6,0,0" Foreground="{StaticResource TextSecondaryBrush}"
+                                              Visibility="{Binding HasFailureOutput, Converter={StaticResource Vis}}">
+                                        <TextBox Text="{Binding FailureOutput, Mode=OneWay}" Style="{StaticResource Mono}" MaxHeight="220"
+                                                 VerticalScrollBarVisibility="Auto" Margin="0,6,0,0"/>
+                                    </Expander>
+
+                                    <!-- details -->
+                                    <StackPanel Margin="54,12,0,0" Visibility="{Binding ShowDetails, Converter={StaticResource Vis}}">
+                                        <Border Height="1" Background="{StaticResource BorderSubtleBrush}" Margin="0,0,0,10"/>
+                                        <TextBlock Text="{Binding Report.Explanation}" Style="{StaticResource Secondary}" Margin="0,0,0,10"/>
+                                        <ItemsControl ItemsSource="{Binding Warnings}" Margin="0,0,0,8">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <StackPanel Orientation="Horizontal" Margin="0,2">
+                                                        <TextBlock Text="&#xE7BA;" FontFamily="{StaticResource IconFont}" Margin="0,2,8,0"/>
+                                                        <TextBlock Text="{Binding}" TextWrapping="Wrap" MaxWidth="860"/>
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <ItemsControl ItemsSource="{Binding DetailRows}" ItemTemplate="{StaticResource KeyValueRow}"/>
+                                        <Grid Margin="0,10,0,0" Visibility="{Binding IsAgent, Converter={StaticResource Vis}}">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="170"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="Options (optional)" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                                            <StackPanel Grid.Column="1">
+                                                <TextBox Text="{Binding Options, UpdateSourceTrigger=PropertyChanged}" FontFamily="Consolas" MaxWidth="460" HorizontalAlignment="Left" MinWidth="300"/>
+                                                <TextBlock Style="{StaticResource Secondary}" FontSize="11" Margin="0,4,0,0"
+                                                           Text="Text handed to the mod when it is injected, like -javaagent:mod.jar=options. Only if the mod's author says it takes any."/>
+                                            </StackPanel>
+                                        </Grid>
+                                        <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                                            <CheckBox Content="Enabled" IsChecked="{Binding Enabled, Mode=OneWay}" Click="OnToggleEnabled" VerticalAlignment="Center" Margin="0,0,16,0"
+                                                      ToolTip="Disabled mods stay in the library but are skipped by Install all enabled"/>
+                                            <Button Content="Show in folder" Click="OnShowInFolder" Margin="0,0,8,0"/>
+                                            <Button Content="Copy -javaagent argument" Click="OnCopyArgument"
+                                                    Visibility="{Binding CanInstall, Converter={StaticResource Vis}}"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <!-- ===== add from a link ===== -->
+                <Border Style="{StaticResource Card}" Margin="0,8,0,12">
+                    <StackPanel>
+                        <TextBlock Text="Add a mod from a link" Style="{StaticResource SectionTitle}"/>
+                        <Border Background="{StaticResource Bg2Brush}" CornerRadius="6" Padding="12,10" Margin="0,2,0,10">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="&#xE7BA;" FontFamily="{StaticResource IconFont}" FontSize="16" Margin="0,1,10,0" VerticalAlignment="Top"/>
+                                <TextBlock Grid.Column="1" TextWrapping="Wrap"
+                                           Text="A mod jar is a program. Once it is injected it runs with full access to your PC and your files, like any app you install. Only use mods from people you trust. LiveNBT downloads the file and shows you its SHA-256 and what it is; it never runs a download by itself."/>
+                            </Grid>
+                        </Border>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid>
+                                <TextBox x:Name="UrlBox" Text="{Binding DownloadUrl, UpdateSourceTrigger=PropertyChanged}" VerticalContentAlignment="Center"
+                                         ToolTip="A direct link to a .jar file (https://...)"/>
+                                <TextBlock Text="https://example.com/some-agent-mod.jar" Margin="10,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                                           Foreground="{StaticResource TextDisabledBrush}">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding DownloadUrl}" Value="">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </Grid>
+                            <Button Grid.Column="1" Content="Download and check" Margin="8,0,0,0" IsEnabled="{Binding CanDownload}" Click="OnDownload"
+                                    ToolTipService.ShowOnDisabled="True"
+                                    ToolTip="Paste a direct link to a .jar and tick the box below first. Nothing runs: LiveNBT only downloads and checks the file."/>
+                        </Grid>
+                        <CheckBox Content="I understand that a mod jar runs with full access to my PC" IsChecked="{Binding UnderstandRisk}" Margin="0,10,0,0"/>
+                        <TextBlock Style="{StaticResource Secondary}" Margin="0,8,0,0"
+                                   Text="Downloaded it in your browser instead? Use Add mod jar, or drop the file here."/>
+                    </StackPanel>
+                </Border>
+
+                <!-- ===== developer tools ===== -->
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Text="Developer tools" Style="{StaticResource SectionTitle}"/>
+                                <TextBlock Style="{StaticResource Secondary}" Text="Make your own agent mod: a small Gradle project with the hooks, the dedicated-server bridge and a working example already set up."/>
+                            </StackPanel>
+                            <Button Grid.Column="1" Style="{StaticResource LinkButton}" Content="Read the agent mod guide" VerticalAlignment="Top" Click="OnOpenGuide"/>
+                        </Grid>
+                        <WrapPanel Margin="0,12,0,0">
+                            <Button Content="New agent mod from template" Margin="0,0,8,8" Click="OnShowTemplate"/>
+                            <Button Content="Choose project folder" Margin="0,0,8,8" Click="OnChooseProject"/>
+                            <Button Style="{StaticResource AccentButton}" Content="Rebuild and inject" Margin="0,0,8,8" Click="OnRebuild" IsEnabled="{Binding CanBuild}"
+                                    ToolTip="Run gradlew build in the project folder, add the new jar to the library and inject it into the selected game"/>
+                        </WrapPanel>
+                        <TextBlock Style="{StaticResource Secondary}" FontSize="12">
+                            <Run Text="Project:"/>
+                            <Run Text="{Binding DevProjectLabel, Mode=OneWay}"/>
+                        </TextBlock>
+                        <TextBlock Style="{StaticResource Secondary}" FontSize="12" Margin="0,4,0,0"
+                                   Text="Java cannot unload a mod. After injecting a new build into a game that already has an older one, restart the game to use the new code."/>
+
+                        <!-- new-from-template form -->
+                        <Border Background="{StaticResource Bg2Brush}" CornerRadius="6" Padding="14,12" Margin="0,12,0,0"
+                                Visibility="{Binding ShowTemplateForm, Converter={StaticResource Vis}}">
+                            <StackPanel>
+                                <TextBlock Text="New agent mod" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="110"/>
+                                        <ColumnDefinition Width="*" MaxWidth="420"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                    </Grid.RowDefinitions>
+                                    <TextBlock Text="Name" VerticalAlignment="Center"/>
+                                    <TextBox Grid.Column="1" Text="{Binding NewName, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8"/>
+                                    <TextBlock Grid.Column="2" Text="Shown in the app and the log" Style="{StaticResource Secondary}" Margin="10,0,0,8" VerticalAlignment="Center"/>
+                                    <TextBlock Grid.Row="1" Text="Id" VerticalAlignment="Center"/>
+                                    <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding NewId, UpdateSourceTrigger=PropertyChanged}" FontFamily="Consolas" Margin="0,0,0,8"/>
+                                    <TextBlock Grid.Row="1" Grid.Column="2" Text="lowercase_with_underscores, also the folder name" Style="{StaticResource Secondary}" Margin="10,0,0,8" VerticalAlignment="Center"/>
+                                    <TextBlock Grid.Row="2" Text="Java package" VerticalAlignment="Center"/>
+                                    <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding NewPackage, UpdateSourceTrigger=PropertyChanged}" FontFamily="Consolas"/>
+                                    <TextBlock Grid.Row="2" Grid.Column="2" Text="unique to you, like com.yourname.mymod" Style="{StaticResource Secondary}" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                                </Grid>
+                                <TextBlock Text="{Binding TemplateError}" TextWrapping="Wrap" Margin="0,10,0,0" FontWeight="SemiBold"
+                                           Visibility="{Binding HasTemplateError, Converter={StaticResource Vis}}"/>
+                                <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                                    <Button Style="{StaticResource AccentButton}" Content="Choose where to create it" Margin="0,0,8,0" Click="OnCreateFromTemplate"/>
+                                    <Button Content="Cancel" Click="OnHideTemplate"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <Expander Header="Build output" Margin="0,12,0,0" IsExpanded="True" Foreground="{StaticResource TextSecondaryBrush}"
+                                  Visibility="{Binding HasBuildLog, Converter={StaticResource Vis}}">
+                            <TextBox x:Name="BuildLogBox" Text="{Binding BuildLog, Mode=OneWay}" Style="{StaticResource Mono}" MaxHeight="260"
+                                     VerticalScrollBarVisibility="Auto" Margin="0,6,0,0" TextChanged="OnBuildLogChanged"/>
+                        </Expander>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- drop overlay -->
+        <Border x:Name="DropOverlay" Visibility="Collapsed" Background="#CC1B1F24" IsHitTestVisible="False">
+            <Border BorderBrush="{StaticResource AccentBrush}" BorderThickness="2" CornerRadius="12" Margin="24"
+                    Background="#332D6CC4">
+                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <TextBlock Text="&#xE896;" FontFamily="{StaticResource IconFont}" FontSize="36" HorizontalAlignment="Center"/>
+                    <TextBlock Text="Drop jars to add them to the library" FontSize="16" FontWeight="SemiBold" Margin="0,10,0,0"/>
+                    <TextBlock Text="Nothing runs until you press Inject now or Install permanently" Style="{StaticResource Secondary}" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                </StackPanel>
+            </Border>
+        </Border>
+    </Grid>
+</UserControl>

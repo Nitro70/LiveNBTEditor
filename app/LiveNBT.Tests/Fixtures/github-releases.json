@@ -1,0 +1,164 @@
+[
+ {
+  "tag_name": "v0.5.0",
+  "name": "LiveNBT v0.5.0: Minecraft 26.3 support",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-09-20T22:51:08Z",
+  "html_url": "https://github.com/Nitro70/LiveNBTEditor/releases/tag/v0.5.0",
+  "body": "## LiveNBT v0.5.0: Minecraft 26.3 support\n\nLiveNBT now targets **Minecraft Java 26.3**.\n\n### Changed\n\n- **Updated for Minecraft 26.3.** The agent is recompiled against 26.3, and the app bundles the full 26.3 item and enchantment registry (121 new items, including the poplar wood set, concrete and wool slabs and stairs, cushions, and explorer maps). Verified end to end against a real 26.3 dedicated server: the agent loads, and auth, roots, world get and set, and the inventory registry all work.\n\n### Fixed\n\n- World clock reads updated for a 26.3 API change (`ServerClockManager.getTotalTicks` was replaced by reading the clock instance), so world `time.clocks` still serializes correctly.\n\n### Downloads\n\n- **`LiveNBT.App.exe`**: the standalone desktop app. Just run it; no install, no .NET needed. This is the update most people want.\n- **`LiveNBT-Setup.exe`**: installer that also wires the `-javaagent` into your Minecraft launcher profiles.\n- **`livenbt-agent.jar`**: the server agent, for the permanent install and for Linux dedicated servers.\n\nThe exes are unsigned, so SmartScreen may warn on first run (More info, then Run anyway). Full docs in the [README](https://github.com/Nitro70/LiveNBTEditor#readme).\n",
+  "assets": [
+   {
+    "name": "livenbt-agent.jar",
+    "size": 9344058,
+    "digest": "sha256:b8e4c83a68dd00e8e85c3451022d520267d43a28b4155251ba49e0ec3cac2732",
+    "browser_download_url": "https://github.com/Nitro70/LiveNBTEditor/releases/download/v0.5.0/livenbt-agent.jar"
+   },
+   {
+    "name": "LiveNBT-Setup.exe",
+    "size": 76878979,
+    "digest": "sha256:9259d5c8ae4bc52d4a252d2269d10ac343b7e512c3a31c4fbd4750214e35bfc2",
+    "browser_download_url": "https://github.com/Nitro70/LiveNBTEditor/releases/download/v0.5.0/LiveNBT-Setup.exe"
+   },
+   {
+    "name": "LiveNBT.App.exe",
+    "size": 171667205,
+    "digest": "sha256:68241b57dccccad471d20b6feea0278d27ec7ad0e10ee4b8bc8c9dafed1f1bbe",
+    "browser_download_url": "https://github.com/Nitro70/LiveNBTEditor/releases/download/v0.5.0/LiveNBT.App.exe"
+   }
+  ]
+ },
+ {
+  "tag_name": "v0.4.1",
+  "name": "LiveNBT v0.4.1 \u2014 live-refresh fix",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-07-08T00:14:43Z",
+  "html_url": "https://github.com/Nitro70/LiveNBTEditor/releases/tag/v0.4.1",
+  "body": "## LiveNBT v0.4.1 \u2014 live-refresh fix\n\nA focused bug fix for the ease-of-use release. **App-only** \u2014 the agent is unchanged from v0.3.0, so dedicated-server operators don't need to redeploy.\n\n### Fixed\n\n- **The live refresh no longer collapses your expanded tree.** When you expanded a compound (an inventory item, `components`, attributes, \u2026) and it was modified, the 2-second refresh would snap it shut. The cause: the game re-serializes a compound with its keys reordered or with a new key added (e.g. after an item edit reloads the entity), and the tree was matching children by position. Compound children are now matched by **name**, so a surviving key keeps its existing row \u2014 and its expansion and selection \u2014 while the tree reorders in place to match the game.\n\n### Downloads\n\n- **`LiveNBT.App.exe`** \u2014 standalone desktop app. Just run it; no install, no .NET needed.\n- **`LiveNBT-Setup.exe`** \u2014 installer that also wires the `-javaagent` into your Minecraft launcher profiles.\n- **`livenbt-agent.jar`** \u2014 the server agent, **unchanged from v0.3.0** (you don't need to re-download it if it's already deployed).\n\nUnsigned exes, so SmartScreen may warn on first run (More info \u2192 Run anyway).\n",
+  "assets": [
+   {
+    "name": "livenbt-agent.jar",
+    "size": 9344016,
+    "digest": "sha256:13cbc532c7f6dd45c0708cca54577c7214b8cdcbbd2103559dcec6f3a6fffb49",
+    "browser_download_url": "https://github.com/Nitro70/LiveNBTEditor/releases/download/v0.4.1/livenbt-agent.jar"
+   },
+   {
+    "name": "LiveNBT-Setup.exe",
+    "size": 76878979,
+    "digest": "sha256:030ad31e98aa4010c63b6ee7d76cfa680492791c590d7943ba063e4ee484f4a6",
+    "browser_download_url": "https://github.com/Nitro70/LiveNBTEditor/releases/download/v0.4.1/LiveNBT-Setup.exe"
+   },
+   {
+    "name": "LiveNBT.App.exe",
+    "size": 171667205,
+    "digest": "sha256:ca79e67b442e1904d453a331bb7de04faf2e9be7b930219576e2773136368b21",
+    "browser_download_url": "https://github.com/Nitro70/LiveNBTEditor/releases/download/v0.4.1/LiveNBT.App.exe"
+   }
+  ]
+ },
+ {
+  "tag_name": "v0.4.0",
+  "name": "LiveNBT v0.4.0 \u2014 ease-of-use update",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-07-07T23:12:59Z",
+  "html_url": "https://github.com/Nitro70/LiveNBTEditor/releases/tag/v0.4.0",
+  "body": "## LiveNBT v0.4.0 \u2014 the ease-of-use release\n\nThe editing workflow from [NBT Studio](https://github.com/tryashtar/nbt-studio), adapted for **live** editing. Every change here is additive \u2014 the connect/edit/watch/inventory flows you already use behave exactly as before \u2014 and everything works against the running game (no files, no saving).\n\n**App-only update.** The agent is unchanged from v0.3.0, so if you run a dedicated server you do **not** need to redeploy anything \u2014 just update the desktop app.\n\n### New\n\n- **Keyboard-first editing** (select a row, keep the tree focused): `Enter`/`Ctrl+E` edit, `F2` rename, `Del` delete (selection jumps to the next sibling so you can rapid-delete), `Space`/`Ctrl+Space` expand, `Ctrl+Up` jump to parent, `Alt+Up`/`Alt+Down` reorder list elements.\n- **SNBT clipboard** \u2014 `Ctrl+C` copy as SNBT, `Ctrl+Shift+C` copy path, `Ctrl+X` cut, `Ctrl+V` paste. Compound keys copy as `name:value`, so tags round-trip cleanly with NBT Studio.\n- **Undo / Redo** \u2014 `Ctrl+Z` / `Ctrl+Shift+Z` (or `Ctrl+Y`) for every edit you make: set, add, delete, paste, duplicate, rename, reorder. Live-editor semantics \u2014 undo restores the value as it was right before your edit.\n- **Duplicate** (`Ctrl+D`) with automatic `Name1`, `Name2`\u2026 naming.\n- **Edit as SNBT** (`Ctrl+Shift+E`) \u2014 a whole tag as multiline text (also how you edit long or multiline strings); type-checked so a set can't accidentally change a tag's type. Plus **Add as SNBT** and a **Quick add** submenu (typed tag, auto-named, no dialog).\n- **Deep find** (`Ctrl+Shift+F`) \u2014 search every name and value in the loaded tree (regex optional), jump hit to hit, or list all results and click to jump. The old `Ctrl+F` top-level filter is unchanged.\n- **In-app Help** \u2014 `F1` or the \u2754 Help button opens a full usage guide and shortcut reference.\n- **Quality of life** \u2014 colored type chips, tooltips for long strings and arrays, `Ctrl+mouse wheel` tree zoom (remembered), byte/int/long array creation, watch entries get a \u2715 to remove and double-click to jump, and context-menu items grey out where the game doesn't allow the operation.\n\n### Changed\n\n- Adding or deleting a tag now refreshes just the affected branch \u2014 the tree no longer collapses after a structural edit; expansion, selection and scroll survive.\n\n### Shortcuts\n\n| Keys | Action |\n|---|---|\n| `Enter` / `Ctrl+E` | Edit the selected value |\n| `Ctrl+Shift+E` | Edit the selected tag as SNBT (multiline) |\n| `F2` | Rename a compound key |\n| `Del` | Delete (selection moves to the next sibling) |\n| `Ctrl+C` / `Ctrl+Shift+C` | Copy as SNBT / copy path |\n| `Ctrl+X` / `Ctrl+V` | Cut / paste SNBT |\n| `Ctrl+D` | Duplicate (auto-named) |\n| `Ctrl+Z` / `Ctrl+Shift+Z` | Undo / redo |\n| `Alt+Up` / `Alt+Down` | Move a list element |\n| `Space` / `Ctrl+Space` | Expand-collapse / expand-all under the selection |\n| `Ctrl+Up` | Jump to parent |\n| `Ctrl+F` / `Ctrl+Shift+F` | Filter top-level tags / deep find |\n| `F5` | Refresh from the game |\n| `Ctrl+I` | Inventory editor |\n| `Ctrl+mouse wheel` | Zoom the tree |\n| `F1` | Help |\n\n### Downloads\n\n- **`LiveNBT.App.exe`** \u2014 the standalone desktop app. Just run it; no install, no .NET needed. This is the update most people want.\n- **`LiveNBT-Setup.exe`** \u2014 installer that also wires the `-javaagent` into your Minecraft launcher profiles (for the permanent, AV-safe path).\n- **`livenbt-agent.jar`** \u2014 the server/dedicated-server agent, **unchanged from v0.3.0** (included here for convenience; you don't need to re-download it if you already have v0.3.0 deployed).\n\nThe exes are unsigned, so SmartScreen may warn on first run (More info \u2192 Run anyway). Full docs in the [README](https://github.com/Nitro70/LiveNBTEditor#readme).\n",
+  "assets": [
+   {
+    "name": "livenbt-agent.jar",
+    "size": 9344016,
+    "digest": "sha256:88ed9af3646530a1e873b8b1c52481b3b5f6ea34e996fee2741250b7220eb58d",
+    "browser_download_url": "https://github.com/Nitro70/LiveNBTEditor/releases/download/v0.4.0/livenbt-agent.jar"
+   },
+   {
+    "name": "LiveNBT-Setup.exe",
+    "size": 76878979,
+    "digest": "sha256:f83b2e04c09e7913a7659ccc7f4cf8f3711c1d6e733b08bf26027639a7000376",
+    "browser_download_url": "https://github.com/Nitro70/LiveNBTEditor/releases/download/v0.4.0/LiveNBT-Setup.exe"
+   },
+   {
+    "name": "LiveNBT.App.exe",
+    "size": 171667205,
+    "digest": "sha256:bd10a6351867e805a19fd47993906d44e269f6c99220e01c52c5929ae8cfb9c0",
+    "browser_download_url": "https://github.com/Nitro70/LiveNBTEditor/releases/download/v0.4.0/LiveNBT.App.exe"
+   }
+  ]
+ },
+ {
+  "tag_name": "v0.3.0",
+  "name": "v0.3.0 \u2014 Linux dedicated-server support",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-07-04T00:00:03Z",
+  "html_url": "https://github.com/Nitro70/LiveNBTEditor/releases/tag/v0.3.0",
+  "body": "The dedicated-server release \u2014 run LiveNBT inside a Linux (or any) Minecraft 26.2 dedicated server and edit it remotely from Windows.\n\n## What is new\n- **Linux / dedicated-server support** \u2014 load the agent into a vanilla 26.2 dedicated server and connect the app by IP to see **every online player, their inventories, and all world data** live. Full walkthrough in the README (bind/token, firewall, SSH tunnel, systemd notes).\n- Fixes: correct tick/stop hook placement (no double-fire on servers, verified against the real 26.2 client **and** server jars), IPv6 hosts, multi-player connect UX, per-server tree isolation, owner-only (`0600`) token file on Linux, and hardened remote-bind guidance. Agent failures now degrade to \"editing disabled\" instead of crashing the game.\n\n## Downloads\n- **`LiveNBT.App.exe`** \u2014 the standalone Windows editor. Download and run it; no install, no .NET, no launch arguments. Use **\u26a1 Attach to Minecraft** for singleplayer, or add a profile with your server IP for remote editing.\n- **`livenbt-agent.jar`** \u2014 the agent for a **dedicated server** (Linux or Windows). Add `-javaagent:livenbt-agent.jar -Dnet.bytebuddy.experimental=true` to your server start command, set `bind`/`token` in `config/livenbt.json`, then connect the app to `<server-ip>:25599`.\n- **`LiveNBT-Setup.exe`** \u2014 optional Windows installer that wires the `-javaagent` argument into your launcher profile (antivirus-friendly; no runtime injection).\n\nFull changelog: https://github.com/Nitro70/LiveNBTEditor/blob/main/CHANGELOG.md\n\n---\n\u26a0\ufe0f The `.exe` files are **unsigned**, so Windows SmartScreen may warn on first run (\"More info\" \u2192 \"Run anyway\"). The **\u26a1 Attach** feature uses runtime code injection, which strict antivirus (e.g. Bitdefender) may flag \u2014 add an exception, use the installer, or use the dedicated-server jar path.\r\n",
+  "assets": [
+   {
+    "name": "livenbt-agent.jar",
+    "size": 9344016,
+    "digest": "sha256:f0ed23441fb2d603f997b183c95d947cfcec3b2f0f6f3374410eee04150053d4",
+    "browser_download_url": "https://github.com/Nitro70/LiveNBTEditor/releases/download/v0.3.0/livenbt-agent.jar"
+   },
+   {
+    "name": "LiveNBT-Setup.exe",
+    "size": 76878979,
+    "digest": "sha256:fe52669263431812c3b880f45ae5ea7b2deba69e0324b485893caf39e400fdf1",
+    "browser_download_url": "https://github.com/Nitro70/LiveNBTEditor/releases/download/v0.3.0/LiveNBT-Setup.exe"
+   },
+   {
+    "name": "LiveNBT.App.exe",
+    "size": 171575045,
+    "digest": "sha256:1f4c54aea9b7142de4713973d086be7622ac5d153b2e1dc782b2cdb09e22ca98",
+    "browser_download_url": "https://github.com/Nitro70/LiveNBTEditor/releases/download/v0.3.0/LiveNBT.App.exe"
+   }
+  ]
+ },
+ {
+  "tag_name": "v0.2.0",
+  "name": "v0.2.0 \u2014 standalone, no-setup release",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-07-02T23:38:27Z",
+  "html_url": "https://github.com/Nitro70/LiveNBTEditor/releases/tag/v0.2.0",
+  "body": "The standalone, no-setup release.\n\n**Just run it:** download `LiveNBT.App.exe`, launch it, open a world in vanilla Minecraft 26.2, and click **\u26a1 Attach to Minecraft**. No launch arguments, no installer, no mod loader \u2014 everything is inside the one exe.\n\nPrefer a permanent, antivirus-friendly setup? Use `LiveNBT-Setup.exe`, which adds the `-javaagent` argument to your launcher profile instead of injecting at runtime.\n\nSee the full changelog: https://github.com/Nitro70/LiveNBTEditor/blob/main/CHANGELOG.md\n\n---\n\u26a0\ufe0f The `.exe` is **unsigned**, so Windows SmartScreen may warn on first run (\"More info\" \u2192 \"Run anyway\"). The **\u26a1 Attach** feature uses runtime code injection, which strict antivirus (e.g. Bitdefender) may flag as suspicious \u2014 add an exception for it, or use the installer, which doesn't inject.\n",
+  "assets": [
+   {
+    "name": "LiveNBT-Setup.exe",
+    "size": 76874883,
+    "digest": "sha256:36d7d7e7da6a24578b1e760be05efa2686885d01f90064f26aaf8551530f124d",
+    "browser_download_url": "https://github.com/Nitro70/LiveNBTEditor/releases/download/v0.2.0/LiveNBT-Setup.exe"
+   },
+   {
+    "name": "LiveNBT.App.exe",
+    "size": 171570949,
+    "digest": "sha256:58a043ab81eb94225b7667f0af6029409c10f4ab0e7aab780d2dd0f78a83d92d",
+    "browser_download_url": "https://github.com/Nitro70/LiveNBTEditor/releases/download/v0.2.0/LiveNBT.App.exe"
+   }
+  ]
+ },
+ {
+  "tag_name": "v0.1.0",
+  "name": "v0.1.0 \u2014 first release",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-06-13T02:23:08Z",
+  "html_url": "https://github.com/Nitro70/LiveNBTEditor/releases/tag/v0.1.0",
+  "body": "First release of LiveNBTEditor \u2014 live NBT editing for Minecraft Java 26.1.2 (Fabric). Edit player and world NBT in the running game; changes apply instantly, no file editing or reload.\n\n### Downloads\n- `livenbt-0.1.0.jar` \u2014 the Fabric mod. Put it (with Fabric API) in a Fabric 26.1.2 + Java 25 instance's `mods/` folder.\n- `LiveNBT-App-win-x64.zip` \u2014 the Windows editor, self-contained (no .NET install needed). Unzip and run `LiveNBT.App.exe`.\n\nSee the README for the full setup walkthrough. Requires Minecraft 26.1.2 (Fabric).",
+  "assets": [
+   {
+    "name": "livenbt-0.1.0.jar",
+    "size": 175109,
+    "digest": "sha256:3882576bcd69e822038c2843b7d43c435b26ffa458e4b5d0193d39259e1dc913",
+    "browser_download_url": "https://github.com/Nitro70/LiveNBTEditor/releases/download/v0.1.0/livenbt-0.1.0.jar"
+   },
+   {
+    "name": "LiveNBT-App-win-x64.zip",
+    "size": 67780853,
+    "digest": "sha256:1ac87e21e2042aa642593ee33bf78378c91786a6a0e2cdb67edcff67e6959c64",
+    "browser_download_url": "https://github.com/Nitro70/LiveNBTEditor/releases/download/v0.1.0/LiveNBT-App-win-x64.zip"
+   }
+  ]
+ }
+]

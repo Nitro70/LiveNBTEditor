@@ -10,10 +10,25 @@
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
 
+  <!-- build.ps1 publishes win-x64 and linux-x64 single-file builds; plain `dotnet build` stays
+       framework-dependent so compile checks need no runtime packs. -->
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <DebugType>none</DebugType>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+
   <ItemGroup>
-    <!-- The agent jar is copied here by build.ps1 before publish (it's a build artifact, gitignored).
-         Condition keeps a plain `dotnet build` (without the jar) working for CI/compile checks. -->
+    <ProjectReference Include="..\..\app\LiveNBT.Setup\LiveNBT.Setup.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The agent jar and its release manifest are copied here by build.ps1 before publish (build
+         artifacts, gitignored). Conditions keep a plain `dotnet build` working without them. -->
     <EmbeddedResource Include="Resources\livenbt-agent.jar" Condition="Exists('Resources\livenbt-agent.jar')" />
+    <EmbeddedResource Include="Resources\livenbt-release.json" Condition="Exists('Resources\livenbt-release.json')" />
   </ItemGroup>
 
 </Project>

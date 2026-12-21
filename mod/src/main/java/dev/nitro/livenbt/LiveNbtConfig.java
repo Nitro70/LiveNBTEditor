@@ -43,7 +43,7 @@ public record LiveNbtConfig(String bind, int port, String token) {
                 Files.createFile(file, PosixFilePermissions.asFileAttribute(
                         PosixFilePermissions.fromString("rw-------")));
             } catch (UnsupportedOperationException ignored) {
-                // non-POSIX store (Windows) — default ACLs are fine
+                // non-POSIX store (Windows): default ACLs are fine
             }
             Files.writeString(file, GSON.toJson(cfg));
             return cfg;

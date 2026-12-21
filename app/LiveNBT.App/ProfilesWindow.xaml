@@ -4,7 +4,7 @@
         Title="Connection Profiles" Height="440" Width="600" WindowStartupLocation="CenterOwner"
         Background="{StaticResource Bg0Brush}" Foreground="{StaticResource TextPrimaryBrush}"
         ResizeMode="NoResize">
-    <Grid Margin="14">
+    <Grid Margin="16">
         <Grid.RowDefinitions>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
@@ -54,15 +54,17 @@
                 <TextBox Grid.Row="3" Grid.Column="1" Margin="0,3" FontFamily="Consolas"
                          Text="{Binding Token, UpdateSourceTrigger=PropertyChanged}"/>
 
-                <StackPanel Grid.Row="4" Grid.Column="1" Orientation="Horizontal" Margin="0,8,0,0">
-                    <Button Content="Detect from this PC's game" Click="OnDetect"
-                            ToolTip="Reads .minecraft\config\livenbt.json and fills in the host, port and token"/>
-                    <Button Content="Open config folder" Click="OnOpenConfigFolder" Margin="8,0,0,0"/>
-                </StackPanel>
+                <WrapPanel Grid.Row="4" Grid.Column="1" Orientation="Horizontal" Margin="0,8,0,0">
+                    <Button x:Name="DetectButton" Content="Detect from this PC's games" Click="OnDetect" Margin="0,0,8,6"
+                            ToolTip="Looks for LiveNBT in running games, .minecraft, launcher profiles and Prism, MultiMC, CurseForge and Modrinth instances, then fills in the host, port and token"/>
+                    <Button Content="Browse..." Click="OnBrowse" Margin="0,0,8,6"
+                            ToolTip="Pick a config\livenbt.json yourself (a server folder or an unusual game folder)"/>
+                    <Button Content="Open config folder" Click="OnOpenConfigFolder" Margin="0,0,0,6"/>
+                </WrapPanel>
 
-                <TextBlock x:Name="DetectStatus" Grid.Row="5" Grid.Column="1" Margin="0,10,0,0" TextWrapping="Wrap"
+                <TextBlock x:Name="DetectStatus" Grid.Row="5" Grid.Column="1" Margin="0,8,0,0" TextWrapping="Wrap"
                            Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Top"
-                           Text="Remote server? Host = the server's IP; token is in config/livenbt.json next to the server (Detect is for this PC's game only)."/>
+                           Text="Remote server? Host is the server's IP; the token is in config/livenbt.json next to the server. Detect finds the games on this PC."/>
             </Grid>
         </Border>
 

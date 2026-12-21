@@ -3,7 +3,7 @@ using System.Collections.Concurrent;
 namespace LiveNBT.Protocol;
 
 /// <summary>Correlates replies to requests by id and fans out pushes. Thread-safe.
-/// A router is single-connection — create a fresh MessageRouter per connect.</summary>
+/// A router is single-connection: create a fresh MessageRouter per connect.</summary>
 public sealed class MessageRouter
 {
     private long _nextId;
@@ -16,6 +16,8 @@ public sealed class MessageRouter
     public event Action<ServerMessage>? HelloReceived;
     /// <summary>Raised when a reply arrives with an id that has no pending request (e.g. server error for a timed-out request). Handlers must not throw.</summary>
     public event Action<ServerMessage>? UnmatchedReply;
+    /// <summary>Any other push without an id (for example <c>roots</c>). Same threading rules as above.</summary>
+    public event Action<ServerMessage>? PushReceived;
 
     public (long Id, Task<ServerMessage> Reply) NewRequest()
     {
@@ -40,6 +42,7 @@ public sealed class MessageRouter
         {
             case "update": UpdateReceived?.Invoke(msg); break;
             case "hello": HelloReceived?.Invoke(msg); break;
+            case not null: PushReceived?.Invoke(msg); break;   // e.g. "roots" when players join or leave
         }
     }
 

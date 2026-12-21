@@ -1,5 +1,7 @@
 package dev.nitro.livenbt.roots;
 
+import dev.nitro.livenbt.path.NbtPath;
+import dev.nitro.livenbt.protocol.ErrorCode;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
@@ -18,6 +20,9 @@ import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.level.saveddata.WeatherData;
 import net.minecraft.world.level.storage.LevelData;
 import net.minecraft.world.level.storage.ServerLevelData;
+import net.minecraft.util.valueproviders.IntProvider;
+import net.minecraft.world.timeline.Timeline;
+import net.minecraft.world.timeline.Timelines;
 
 import java.util.Locale;
 import java.util.Optional;
@@ -39,7 +44,8 @@ public final class WorldRoot implements RootAdapter {
         for (ServerLevel l : server.getAllLevels()) {
             if (l.dimension().identifier().toString().equals(dimensionId)) return l;
         }
-        throw new RootException("no such dimension: " + dimensionId);
+        throw new RootException(ErrorCode.NO_SUCH_ROOT, "There is no dimension " + dimensionId
+                + " in this world. Refresh the list of worlds to see the ones that exist.");
     }
 
     @Override
@@ -61,6 +67,15 @@ public final class WorldRoot implements RootAdapter {
             clocks.put(ref.key().identifier().toString(), c);
         });
         time.put("clocks", clocks);
+        // time.dayTime / time.day / time.clock only exist where vanilla /time works: dimensions whose
+        // type names a default clock (overworld, the end). The nether has none, so they are absent.
+        defaultClock(level).ifPresent(clock -> {
+            long total = server.clockManager().getInstance(clock).totalTicks();
+            int period = dayPeriod(clock);
+            time.putString("clock", clock.getRegisteredName());
+            time.putLong("dayTime", LiveFields.timeOfDay(total, period));
+            if (period > 0) time.putLong("day", LiveFields.dayCount(total, period));
+        });
         root.put("time", time);
 
         WeatherData w = level.getWeatherData();
@@ -70,6 +85,9 @@ public final class WorldRoot implements RootAdapter {
         weather.putInt("rainTime", w.getRainTime());
         weather.putBoolean("thundering", w.isThundering());
         weather.putInt("thunderTime", w.getThunderTime());
+        LiveFields.Weather state = LiveFields.weatherState(w.isRaining(), w.isThundering());
+        weather.putString("state", state.id());
+        weather.putInt("duration", LiveFields.weatherDuration(state, w.getClearWeatherTime(), w.getRainTime(), w.getThunderTime()));
         root.put("weather", weather);
 
         LevelData.RespawnData rd = level.getRespawnData();
@@ -118,6 +136,22 @@ public final class WorldRoot implements RootAdapter {
             case "weather.rainTime" -> editWeather(level, w -> w.setRainTime(requireInt(value, path)));
             case "weather.thundering" -> editWeather(level, w -> w.setThundering(requireBool(value, path)));
             case "weather.thunderTime" -> editWeather(level, w -> w.setThunderTime(requireInt(value, path)));
+            case "weather.state" -> setWeather(level, LiveFields.Weather.parse(requireString(value, path)), -1);
+            case "weather.duration" -> {
+                WeatherData w = level.getWeatherData();
+                setWeather(level, LiveFields.weatherState(w.isRaining(), w.isThundering()),
+                        LiveFields.requireWeatherDuration(requireInt(value, path)));
+            }
+            case "time.dayTime" -> {
+                Holder<WorldClock> clock = defaultClock(level).orElseThrow(() -> new RootException(ErrorCode.UNSUPPORTED,
+                        "dimension " + dimensionId + " has no default clock, so it has no time of day"
+                                + " (vanilla /time fails there too); use time.clocks.<clock-id>.totalTicks"));
+                server.clockManager().setTotalTicks(clock, LiveFields.requireDayTime(requireLong(value, path)));
+            }
+            case "time.day" -> throw new RootException(ErrorCode.READ_ONLY, "time.day is read-only: it is counted"
+                    + " from the clock. To change the day, set time.clocks.<clock-id>.totalTicks to day * 24000 + time of day.");
+            case "time.clock" -> throw new RootException(ErrorCode.READ_ONLY,
+                    "time.clock is read-only: it names the clock this dimension uses.");
             case "spawn.x", "spawn.y", "spawn.z", "spawn.yaw", "spawn.pitch" -> setSpawn(level, path, value);
             case "worldborder.centerX" -> level.getWorldBorder().setCenter(requireDouble(value, path), level.getWorldBorder().getCenterZ());
             case "worldborder.centerZ" -> level.getWorldBorder().setCenter(level.getWorldBorder().getCenterX(), requireDouble(value, path));
@@ -128,7 +162,8 @@ public final class WorldRoot implements RootAdapter {
             case "worldborder.safeZone" -> level.getWorldBorder().setSafeZone(requireDouble(value, path));
             case "difficulty" -> {
                 Difficulty d = Difficulty.byName(requireString(value, path));
-                if (d == null) throw new RootException("unknown difficulty (peaceful|easy|normal|hard)");
+                if (d == null) throw new RootException(ErrorCode.BAD_VALUE,
+                        "Unknown difficulty. Use peaceful, easy, normal or hard.");
                 server.setDifficulty(d, true);
             }
             case "difficultyLocked" -> server.setDifficultyLocked(requireBool(value, path));
@@ -139,19 +174,43 @@ public final class WorldRoot implements RootAdapter {
                             requireLong(value, path));
                     return;
                 }
-                throw new RootException("path is not editable on world roots: " + path);
+                throw notEditable(path);
             }
         }
     }
 
+    /**
+     * The error for a set on a path the world tree cannot change: {@code read_only} when the path is
+     * in the tree (a container such as {@code weather}, or a value shown for information), else
+     * {@code no_such_path}. Both keep the old "path is not editable on world roots" wording first,
+     * which apps from before error codes look for.
+     */
+    private RootException notEditable(String path) throws RootException {
+        boolean exists;
+        try {
+            exists = NbtPath.get(snapshot(), path) != null;
+        } catch (NbtPath.PathException e) {
+            exists = false;
+        }
+        if (exists) {
+            return new RootException(ErrorCode.READ_ONLY, "Path is not editable on world roots: " + path
+                    + " is shown for information only. Change one of the values inside it, or see docs/protocol.md"
+                    + " for the values that can be set.");
+        }
+        return new RootException(ErrorCode.NO_SUCH_PATH, "Path is not editable on world roots: " + path
+                + " does not exist in the world tree. See docs/protocol.md for the values that can be set.");
+    }
+
     @Override
     public void add(String path, Tag value) throws RootException {
-        throw new RootException("world roots do not support add");
+        throw new RootException(ErrorCode.UNSUPPORTED,
+                "World roots do not support add: their tree is fixed. Use set on an existing value instead.");
     }
 
     @Override
     public void delete(String path) throws RootException {
-        throw new RootException("world roots do not support delete");
+        throw new RootException(ErrorCode.UNSUPPORTED,
+                "World roots do not support delete: their tree is fixed. Use set on an existing value instead.");
     }
 
     @FunctionalInterface
@@ -163,13 +222,48 @@ public final class WorldRoot implements RootAdapter {
         w.setDirty();
     }
 
+    /**
+     * Mirrors WeatherCommand: duration -1 samples the command's default distribution
+     * (clear RAIN_DELAY, rain RAIN_DURATION, thunder THUNDER_DURATION) from the level's random,
+     * then calls MinecraftServer.setWeatherParameters with the same arguments the command does.
+     */
+    private void setWeather(ServerLevel level, LiveFields.Weather state, int duration) {
+        int d = duration;
+        if (d == -1) {
+            IntProvider dist = switch (state) {
+                case CLEAR -> ServerLevel.RAIN_DELAY;
+                case RAIN -> ServerLevel.RAIN_DURATION;
+                case THUNDER -> ServerLevel.THUNDER_DURATION;
+            };
+            d = dist.sample(level.getRandom());
+        }
+        LiveFields.WeatherParams p = LiveFields.weatherParams(state, d);
+        server.setWeatherParameters(p.clearTime(), p.weatherTime(), p.raining(), p.thundering());
+        server.getWeatherData().setDirty();
+    }
+
+    /** The clock /time uses in this dimension (DimensionType.defaultClock), if it has one. */
+    private static Optional<Holder<WorldClock>> defaultClock(ServerLevel level) {
+        return level.dimensionTypeRegistration().value().defaultClock();
+    }
+
+    /** Period of the overworld day timeline when it runs on this clock, else 0 (no day cycle). */
+    private int dayPeriod(Holder<WorldClock> clock) {
+        return server.registryAccess().lookupOrThrow(Registries.TIMELINE).get(Timelines.OVERWORLD_DAY)
+                .map(Holder::value)
+                .filter(t -> t.clock().equals(clock))
+                .flatMap(Timeline::periodTicks)
+                .orElse(0);
+    }
+
     @SuppressWarnings({"unchecked", "rawtypes"})
     private void setRule(ServerLevel level, String ruleId, Tag value) throws RootException {
         GameRules gr = level.getGameRules();
         GameRule<?> rule = gr.availableRules()
                 .filter(r -> r.id().equals(ruleId))
                 .findFirst()
-                .orElseThrow(() -> new RootException("unknown gamerule: " + ruleId));
+                .orElseThrow(() -> new RootException(ErrorCode.NO_SUCH_PATH, "There is no gamerule called " + ruleId
+                        + " on this server. The registry op lists every rule (names are snake_case, like keep_inventory)."));
         String s;
         if (rule.valueClass() == Boolean.class) {
             s = String.valueOf(requireBool(value, "gamerules." + ruleId));
@@ -179,7 +273,8 @@ public final class WorldRoot implements RootAdapter {
             s = requireString(value, "gamerules." + ruleId);
         }
         Optional<?> parsed = rule.deserialize(s).result();
-        if (parsed.isEmpty()) throw new RootException("invalid value '" + s + "' for gamerule " + ruleId);
+        if (parsed.isEmpty()) throw new RootException(ErrorCode.BAD_VALUE, "'" + s + "' is not allowed for gamerule "
+                + ruleId + ". The registry op lists each rule's type and its min and max.");
         gr.set((GameRule) rule, parsed.get(), server);
     }
 
@@ -189,7 +284,8 @@ public final class WorldRoot implements RootAdapter {
                 .filter(ref -> ref.key().identifier().toString().equals(clockId))
                 .findFirst()
                 .map(ref -> (Holder<WorldClock>) ref)
-                .orElseThrow(() -> new RootException("unknown clock: " + clockId));
+                .orElseThrow(() -> new RootException(ErrorCode.NO_SUCH_PATH, "There is no clock called " + clockId
+                        + ". The world tree lists the clocks under time.clocks."));
         level.clockManager().setTotalTicks(clock, ticks);
     }
 
@@ -238,6 +334,7 @@ public final class WorldRoot implements RootAdapter {
     }
 
     private static RootException typeError(String expected, String path) {
-        return new RootException("expected " + expected + " for " + path);
+        return new RootException(ErrorCode.BAD_VALUE, "Wrong kind of value for " + path + ": it needs "
+                + ("aeiou".indexOf(expected.charAt(0)) >= 0 ? "an " : "a ") + expected + ".");
     }
 }

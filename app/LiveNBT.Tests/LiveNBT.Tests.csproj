@@ -17,6 +17,7 @@
   <ItemGroup>
     <ProjectReference Include="..\LiveNBT.Protocol\LiveNBT.Protocol.csproj" />
     <ProjectReference Include="..\LiveNBT.App\LiveNBT.App.csproj" />
+    <ProjectReference Include="..\LiveNBT.Setup\LiveNBT.Setup.csproj" />
   </ItemGroup>
 
 </Project>

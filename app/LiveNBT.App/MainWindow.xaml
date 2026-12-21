@@ -1,223 +1,245 @@
 <Window x:Class="LiveNBT.App.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:vm="clr-namespace:LiveNBT.App.ViewModels"
-        xmlns:local="clr-namespace:LiveNBT.App"
-        Title="LiveNBT" Height="700" Width="1330" MinHeight="440" MinWidth="900"
+        xmlns:shell="clr-namespace:LiveNBT.App.Shell"
+        Title="LiveNBT" Height="760" Width="1330" MinHeight="440" MinWidth="900"
         Background="{StaticResource Bg0Brush}" Foreground="{StaticResource TextPrimaryBrush}"
         Closing="OnWindowClosing" PreviewKeyDown="OnWindowKeyDown">
-    <Window.Resources>
-        <local:TypeChipBrushConverter x:Key="TypeChipBrush"/>
-    </Window.Resources>
-    <DockPanel>
-        <!-- ===== header bar ===== -->
-        <Border DockPanel.Dock="Top" Background="{StaticResource Bg1Brush}"
-                BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="0,0,0,1" Padding="10,8">
-            <DockPanel LastChildFill="False">
-                <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
-                    <TextBlock Text="LiveNBT" FontSize="15" FontWeight="Bold" VerticalAlignment="Center"
-                               Foreground="{StaticResource TextPrimaryBrush}" Margin="2,0,14,0"/>
+    <!-- Shell layout after Windows 11 Settings / Prism Launcher: a grouped left sidebar with the
+         connection card on top, pages on the right, a status bar, toasts and a command palette. -->
+    <Grid x:Name="RootGrid">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
 
-                    <Button Content="⚡ Attach to Minecraft" Style="{StaticResource AccentButton}" Click="OnAttach"
-                            MinWidth="150"
-                            ToolTip="Load LiveNBT into the running game with no launch arguments, then connect"/>
-
-                    <Border Style="{StaticResource ToolbarDivider}"/>
-
-                    <ComboBox x:Name="ProfileBox" Width="140" VerticalAlignment="Center"
-                              ItemsSource="{Binding Profiles}" SelectedItem="{Binding SelectedProfile}"
-                              DisplayMemberPath="Name" ToolTip="Connection profile (for remote / manual connect)"/>
-                    <Button Content="Profiles…" Click="OnEditProfiles" Margin="6,0,0,0"/>
-
-                    <Button Content="Connect" Click="OnConnect" Margin="8,0,0,0" MinWidth="76"/>
-                    <Button Content="Disconnect" Click="OnDisconnect" Margin="6,0,0,0"/>
-
-                    <Ellipse Width="9" Height="9" Margin="12,0,0,0" VerticalAlignment="Center"
-                             ToolTip="Connection status">
-                        <Ellipse.Style>
-                            <Style TargetType="Ellipse">
-                                <Setter Property="Fill" Value="#FF5A6472"/>
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding IsConnected}" Value="True">
-                                        <Setter Property="Fill" Value="{StaticResource AccentBrush}"/>
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Ellipse.Style>
-                    </Ellipse>
-
-                    <Border Style="{StaticResource ToolbarDivider}"/>
-
-                    <ComboBox Width="205" VerticalAlignment="Center"
-                              ItemsSource="{Binding Roots}" SelectedItem="{Binding SelectedRoot}"
-                              ToolTip="What to edit: a player, a world, or an inventory"/>
-                    <Button Content="Load" Click="OnLoadRoot" Margin="6,0,0,0"/>
-                    <Button Content="⟳" Click="OnRefreshRoots" Margin="4,0,0,0" ToolTip="Refresh the list of players and worlds"/>
-
-                    <Border Style="{StaticResource ToolbarDivider}"/>
-
-                    <Button Content="🎒 Inventory" Click="OnOpenInventory" ToolTip="Open the inventory editor (Ctrl+I)"/>
-                </StackPanel>
-
-                <Button DockPanel.Dock="Right" Content="❔ Help" Click="OnOpenHelp" Margin="10,0,0,0"
-                        ToolTip="How to use LiveNBT + all keyboard shortcuts (F1)"/>
-
-                <!-- filter, right-aligned; the left margin keeps it clear of the toolbar buttons -->
-                <Grid DockPanel.Dock="Right" Width="160" Margin="18,0,0,0" VerticalAlignment="Center">
-                    <TextBox x:Name="FilterBox"
-                             Text="{Binding FilterText, UpdateSourceTrigger=PropertyChanged}"
-                             TextChanged="OnFilterChanged"/>
-                    <TextBlock Text="Filter tags  (Ctrl+F)" Margin="9,0,0,0" VerticalAlignment="Center"
-                               Foreground="{StaticResource TextDisabledBrush}" IsHitTestVisible="False">
-                        <TextBlock.Style>
-                            <Style TargetType="TextBlock">
-                                <Setter Property="Visibility" Value="Collapsed"/>
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding Text, ElementName=FilterBox}" Value="">
-                                        <Setter Property="Visibility" Value="Visible"/>
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </TextBlock.Style>
-                    </TextBlock>
+        <!-- ================= sidebar ================= -->
+        <Border x:Name="Sidebar" Width="244" Background="{StaticResource Bg1Brush}"
+                BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="0,0,1,0" ClipToBounds="True">
+            <DockPanel>
+                <!-- brand + collapse -->
+                <Grid DockPanel.Dock="Top" Height="48" Margin="6,4,8,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Button x:Name="CollapseButton" Style="{StaticResource IconButton}" Width="38" Height="34" Content="&#xE700;" FontSize="15"
+                            Click="OnToggleSidebar" shell:Tip.Text="Collapse the sidebar" shell:Tip.Keys="Ctrl+B"/>
+                    <StackPanel x:Name="Brand" Grid.Column="1" Orientation="Horizontal" Margin="8,0,0,0" VerticalAlignment="Center">
+                        <Border Width="22" Height="22" CornerRadius="5" Background="{StaticResource AccentBrush}">
+                            <TextBlock Text="{}{ }" FontFamily="Consolas" FontWeight="Bold" FontSize="11" Foreground="#FFF5F8FC"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,1"/>
+                        </Border>
+                        <TextBlock Text="LiveNBT" FontSize="15" FontWeight="Bold" Margin="9,0,0,1" VerticalAlignment="Center"
+                                   Foreground="{StaticResource TextPrimaryBrush}"/>
+                    </StackPanel>
                 </Grid>
+
+                <!-- palette launcher: the "search or run a command" box -->
+                <Button x:Name="SearchButton" DockPanel.Dock="Top" Margin="10,2,10,10" Height="34" Padding="10,0"
+                        HorizontalContentAlignment="Stretch" Click="OnOpenPalette"
+                        shell:Tip.Text="Search pages and actions" shell:Tip.Keys="Ctrl+K">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Style="{StaticResource Glyph}" Text="&#xE721;" FontSize="13" Foreground="{StaticResource TextSecondaryBrush}"/>
+                        <TextBlock x:Name="SearchLabel" Grid.Column="1" Text="Search or run…" Margin="9,0,0,0" VerticalAlignment="Center"
+                                   Foreground="{StaticResource TextDisabledBrush}" TextTrimming="CharacterEllipsis"/>
+                        <Border x:Name="SearchKeycap" Grid.Column="2" Style="{StaticResource Keycap}">
+                            <TextBlock Style="{StaticResource KeycapText}" Text="Ctrl+K"/>
+                        </Border>
+                    </Grid>
+                </Button>
+
+                <!-- connection card -->
+                <Border x:Name="ConnCard" DockPanel.Dock="Top" Margin="10,0,10,8" Padding="12,10,12,12" CornerRadius="8"
+                        Background="{StaticResource Bg2Brush}" BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1">
+                    <Grid>
+                        <!-- full card -->
+                        <StackPanel x:Name="CardFull">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid Width="12" Height="12" VerticalAlignment="Center">
+                                    <Ellipse x:Name="CardRing" Width="9" Height="9" Fill="{StaticResource AccentBrush}" Opacity="0" IsHitTestVisible="False"/>
+                                    <Ellipse x:Name="CardDot" Width="9" Height="9" Fill="{StaticResource StatusIdleBrush}"/>
+                                </Grid>
+                                <TextBlock x:Name="CardPhase" Grid.Column="1" Margin="8,0,0,0" FontSize="12" FontWeight="SemiBold"
+                                           VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}" Text="Not connected"
+                                           TextTrimming="CharacterEllipsis"/>
+                                <TextBlock x:Name="CardLatency" Grid.Column="2" FontSize="11" VerticalAlignment="Center"
+                                           Foreground="{StaticResource TextDisabledBrush}"/>
+                            </Grid>
+                            <TextBlock x:Name="CardServer" Margin="0,7,0,0" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                       Foreground="{StaticResource TextPrimaryBrush}"/>
+                            <TextBlock x:Name="CardEndpoint" Margin="0,1,0,0" FontFamily="Consolas" FontSize="11"
+                                       Foreground="{StaticResource TextDisabledBrush}" TextTrimming="CharacterEllipsis"/>
+                            <!-- what the state means and what happens next: countdown, the fix, world and version -->
+                            <TextBlock x:Name="CardDetail" Margin="0,5,0,0" FontSize="11" TextWrapping="Wrap" MaxHeight="44"
+                                       TextTrimming="CharacterEllipsis" Foreground="{StaticResource TextSecondaryBrush}" Visibility="Collapsed"/>
+                            <!-- C36: singleplayer does not pause while an editor is connected -->
+                            <Button x:Name="CardRunningChip" Style="{StaticResource GhostButton}" Margin="-8,4,-8,0" Padding="8,2"
+                                    HorizontalContentAlignment="Left" Click="OnRunningChip" Visibility="Collapsed"
+                                    shell:Tip.Text="The game keeps running while LiveNBT is connected"
+                                    shell:Tip.Detail="Singleplayer normally pauses on the Esc menu. While an editor is connected it keeps ticking, so you are not protected when you step away. Disconnect to let it pause again.">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Style="{StaticResource Glyph}" Text="&#xE768;" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                    <TextBlock Text="Game keeps running" Margin="7,0,0,0" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="CardRoot" Style="{StaticResource GhostButton}" Margin="-8,4,-8,0" Padding="8,3"
+                                    HorizontalContentAlignment="Left" Click="OnCardRoot" Visibility="Collapsed">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock x:Name="CardRootGlyph" Style="{StaticResource Glyph}" FontSize="12" Foreground="{StaticResource AccentTextBrush}"/>
+                                    <TextBlock x:Name="CardRootText" Margin="7,0,0,0" FontSize="12" TextTrimming="CharacterEllipsis" MaxWidth="170"/>
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="CardAction" Margin="0,9,0,0" Height="32" Click="OnCardAction" Style="{StaticResource AccentButton}">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock x:Name="CardActionGlyph" Style="{StaticResource Glyph}" FontSize="12" Text="&#xE945;"/>
+                                    <TextBlock x:Name="CardActionText" Margin="7,0,0,0" Text="Attach to Minecraft"/>
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                        <!-- compact: just the dot -->
+                        <Button x:Name="CardCompact" Style="{StaticResource IconButton}" Width="32" Height="32" Visibility="Collapsed"
+                                Click="OnCardCompact" HorizontalAlignment="Center">
+                            <Grid Width="12" Height="12">
+                                <Ellipse x:Name="CompactRing" Width="10" Height="10" Fill="{StaticResource AccentBrush}" Opacity="0"/>
+                                <Ellipse x:Name="CompactDot" Width="10" Height="10" Fill="{StaticResource StatusIdleBrush}"/>
+                            </Grid>
+                        </Button>
+                    </Grid>
+                </Border>
+
+                <!-- navigation, built from ShellPages.All -->
+                <ScrollViewer x:Name="NavScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                    <Grid Margin="0,0,0,10">
+                        <StackPanel x:Name="NavHost"/>
+                        <Canvas IsHitTestVisible="False">
+                            <Border x:Name="NavPill" Width="3" Height="16" CornerRadius="1.5" Background="{StaticResource AccentBrush}"
+                                    Canvas.Left="7" Opacity="0"/>
+                        </Canvas>
+                    </Grid>
+                </ScrollViewer>
             </DockPanel>
         </Border>
 
-        <!-- ===== status bar ===== -->
-        <StatusBar DockPanel.Dock="Bottom">
-            <StatusBarItem Content="{Binding Status}"/>
-        </StatusBar>
-
-        <!-- ===== watches ===== -->
-        <GroupBox DockPanel.Dock="Right" Header="WATCHES" Width="280" Margin="0,10,10,10">
-            <ListBox ItemsSource="{Binding Watches}">
-                <ListBox.ItemTemplate>
-                    <DataTemplate>
-                        <DockPanel Margin="2" Background="Transparent"
-                                   MouseLeftButtonDown="OnWatchRowClick"
-                                   ToolTip="Double-click to jump to this tag in the tree">
-                            <Button DockPanel.Dock="Right" Content="✕" Padding="4,0" Margin="4,0,0,0"
-                                    VerticalAlignment="Top" Click="OnRemoveWatch"
-                                    ToolTip="Stop watching"/>
-                            <StackPanel>
-                                <TextBlock Text="{Binding Display}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
-                                           Foreground="{StaticResource TextPrimaryBrush}"/>
-                                <TextBlock Text="{Binding ValueText}" FontFamily="Consolas" TextWrapping="Wrap"
-                                           Foreground="{StaticResource TextSecondaryBrush}"/>
+        <!-- ================= page area ================= -->
+        <Grid x:Name="ContentArea" Grid.Column="1" ClipToBounds="True">
+            <Grid x:Name="PageHost"/>
+            <Border x:Name="ProgressStrip" Height="2" VerticalAlignment="Top" ClipToBounds="True" Visibility="Collapsed"
+                    Background="{StaticResource AccentGlowBrush}">
+                <Border x:Name="ProgressBar" Width="180" HorizontalAlignment="Left" CornerRadius="1"
+                        Background="{StaticResource AccentHoverBrush}">
+                    <Border.RenderTransform>
+                        <TranslateTransform x:Name="ProgressShift"/>
+                    </Border.RenderTransform>
+                </Border>
+            </Border>
+            <shell:ToastHost x:Name="Toasts"/>
+            <!-- C11: everything the status bar said, timestamped (the bar overwrites itself) -->
+            <Grid x:Name="ActivityPanel" Width="440" MaxHeight="380" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                  Margin="0,0,14,10" Visibility="Collapsed">
+            <!-- Shadow on its own layer: an Effect on the panel would blur its text. -->
+            <Border CornerRadius="8" Background="{StaticResource Bg2Brush}" IsHitTestVisible="False">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="18" ShadowDepth="3" Direction="270" Opacity="0.45" Color="Black"/>
+                </Border.Effect>
+            </Border>
+            <Border CornerRadius="8" Background="{StaticResource Bg2Brush}"
+                    BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="14,10,6,6">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE711;" FontSize="10"
+                                Width="26" Height="26" Click="OnToggleActivity" shell:Tip.Text="Close" shell:Tip.Keys="Esc"/>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Padding="8,3" Margin="0,0,4,0"
+                                Click="OnCopyDiagnostics" shell:Tip.Text="Copy diagnostics"
+                                shell:Tip.Detail="Versions, connection state, recent errors and this list, without the access key. Paste it into a bug report.">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource Glyph}" Text="&#xE8C8;" FontSize="11"/>
+                                <TextBlock Text="Copy diagnostics" FontSize="12" Margin="6,0,0,0"/>
                             </StackPanel>
-                        </DockPanel>
-                    </DataTemplate>
-                </ListBox.ItemTemplate>
-            </ListBox>
-        </GroupBox>
+                        </Button>
+                        <TextBlock Text="Activity" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{StaticResource TextPrimaryBrush}"/>
+                    </DockPanel>
+                    <Grid>
+                        <ListBox x:Name="ActivityList" ItemsSource="{Binding Activity}" Margin="6,0,6,6" BorderThickness="0"
+                                 Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel Margin="2,1">
+                                        <TextBlock DockPanel.Dock="Left" Text="{Binding TimeText}" FontFamily="Consolas" FontSize="11" Width="60"
+                                                   Foreground="{StaticResource TextDisabledBrush}" VerticalAlignment="Top" Margin="0,1,0,0"/>
+                                        <TextBlock Text="{Binding Message}" TextWrapping="Wrap" FontSize="12">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsError}" Value="True">
+                                                            <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                        <TextBlock x:Name="ActivityEmpty" Text="Nothing yet. Messages from the status bar collect here." Margin="16,4,16,16"
+                                   Foreground="{StaticResource TextDisabledBrush}" TextWrapping="Wrap"/>
+                    </Grid>
+                </DockPanel>
+            </Border>
+            </Grid>
+        </Grid>
 
-        <!-- ===== the NBT tree ===== -->
-        <Border Margin="10" Background="{StaticResource Bg1Brush}" BorderBrush="{StaticResource BorderSubtleBrush}"
-                BorderThickness="1" CornerRadius="6">
-            <TreeView x:Name="Tree" Margin="4" PreviewMouseWheel="OnTreeWheel">
-                <TreeView.ItemContainerStyle>
-                    <Style TargetType="TreeViewItem" BasedOn="{StaticResource {x:Type TreeViewItem}}">
-                        <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}"/>
-                        <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}"/>
-                    </Style>
-                </TreeView.ItemContainerStyle>
-                <TreeView.Resources>
-                    <HierarchicalDataTemplate DataType="{x:Type vm:NodeViewModel}" ItemsSource="{Binding Children}">
-                        <StackPanel Orientation="Horizontal"
-                                    MouseLeftButtonDown="OnNodeDoubleClick"
-                                    Background="Transparent"
-                                    ToolTip="{Binding ToolTipText}">
-                            <StackPanel.ContextMenu>
-                                <ContextMenu>
-                                    <MenuItem Header="Edit value  (Enter)" Click="OnEditMenu" IsEnabled="{Binding CanEdit}"/>
-                                    <MenuItem Header="Edit as SNBT…  (Ctrl+Shift+E)" Click="OnEditSnbtMenu" IsEnabled="{Binding CanEditSnbt}"/>
-                                    <MenuItem Header="Watch / Unwatch" Click="OnWatchMenu"/>
-                                    <Separator/>
-                                    <MenuItem Header="Add tag…" Click="OnAddMenu" IsEnabled="{Binding CanAddChild}"/>
-                                    <MenuItem Header="Quick add" IsEnabled="{Binding CanAddChild}">
-                                        <MenuItem Header="Byte" Tag="byte" Click="OnQuickAddMenu"/>
-                                        <MenuItem Header="Short" Tag="short" Click="OnQuickAddMenu"/>
-                                        <MenuItem Header="Int" Tag="int" Click="OnQuickAddMenu"/>
-                                        <MenuItem Header="Long" Tag="long" Click="OnQuickAddMenu"/>
-                                        <MenuItem Header="Float" Tag="float" Click="OnQuickAddMenu"/>
-                                        <MenuItem Header="Double" Tag="double" Click="OnQuickAddMenu"/>
-                                        <MenuItem Header="String" Tag="string" Click="OnQuickAddMenu"/>
-                                        <MenuItem Header="Compound" Tag="compound" Click="OnQuickAddMenu"/>
-                                        <MenuItem Header="List" Tag="list" Click="OnQuickAddMenu"/>
-                                    </MenuItem>
-                                    <MenuItem Header="Add as SNBT…" Click="OnAddSnbtMenu" IsEnabled="{Binding CanAddChild}"/>
-                                    <MenuItem Header="Paste tag(s)  (Ctrl+V)" Click="OnPasteMenu" IsEnabled="{Binding CanAddChild}"/>
-                                    <MenuItem Header="Duplicate  (Ctrl+D)" Click="OnDuplicateMenu" IsEnabled="{Binding CanDuplicate}"/>
-                                    <MenuItem Header="Rename…  (F2)" Click="OnRenameMenu" IsEnabled="{Binding CanRename}"/>
-                                    <Separator/>
-                                    <MenuItem Header="Move up  (Alt+Up)" Click="OnMoveUpMenu" IsEnabled="{Binding CanMove}"/>
-                                    <MenuItem Header="Move down  (Alt+Down)" Click="OnMoveDownMenu" IsEnabled="{Binding CanMove}"/>
-                                    <Separator/>
-                                    <MenuItem Header="Cut  (Ctrl+X)" Click="OnCutMenu" IsEnabled="{Binding CanDelete}"/>
-                                    <MenuItem Header="Copy as SNBT  (Ctrl+C)" Click="OnCopySnbtMenu"/>
-                                    <MenuItem Header="Copy path  (Ctrl+Shift+C)" Click="OnCopyPathMenu"/>
-                                    <Separator/>
-                                    <MenuItem Header="Delete  (Del)" Click="OnDeleteMenu" IsEnabled="{Binding CanDelete}"/>
-                                </ContextMenu>
-                            </StackPanel.ContextMenu>
-                            <Border MinWidth="26" Margin="0,0,6,0" CornerRadius="3" Padding="3,0"
-                                    Background="{Binding Type, Converter={StaticResource TypeChipBrush}}">
-                                <TextBlock Text="{Binding TypeGlyph}" HorizontalAlignment="Center" FontFamily="Consolas"
-                                           Foreground="{StaticResource TextPrimaryBrush}"/>
-                            </Border>
-                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Margin="0,0,6,0"
-                                       Foreground="{StaticResource TextPrimaryBrush}"/>
-                            <TextBlock Text="⚠ changed" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,6,0">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock">
-                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding ConflictHint}" Value="True">
-                                                <Setter Property="Visibility" Value="Visible"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
-                            <!-- value: text normally, editor while IsEditing -->
-                            <TextBlock Text="{Binding ValueText}" FontFamily="Consolas"
-                                       Foreground="{StaticResource TextSecondaryBrush}">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock">
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsEditing}" Value="True">
-                                                <Setter Property="Visibility" Value="Collapsed"/>
-                                            </DataTrigger>
-                                            <DataTrigger Binding="{Binding Flash}" Value="ok">
-                                                <Setter Property="Background" Value="{StaticResource FlashOkBrush}"/>
-                                            </DataTrigger>
-                                            <DataTrigger Binding="{Binding Flash}" Value="error">
-                                                <Setter Property="Background" Value="{StaticResource FlashErrorBrush}"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
-                            <TextBox MinWidth="120" FontFamily="Consolas"
-                                     KeyDown="OnEditorKeyDown" LostFocus="OnEditorLostFocus"
-                                     IsVisibleChanged="OnEditorIsVisibleChanged">
-                                <TextBox.Style>
-                                    <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
-                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                        <Setter Property="Padding" Value="4,1"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsEditing}" Value="True">
-                                                <Setter Property="Visibility" Value="Visible"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBox.Style>
-                            </TextBox>
+        <!-- ================= status bar ================= -->
+        <Border Grid.Row="1" Grid.ColumnSpan="2" Background="{StaticResource Bg1Brush}" BorderBrush="{StaticResource BorderSubtleBrush}"
+                BorderThickness="0,1,0,0" Height="28" Padding="12,0,6,0">
+            <DockPanel LastChildFill="True">
+                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" Background="Transparent"
+                            x:Name="StatusConnHost">
+                    <Ellipse x:Name="StatusDotShape" Width="7" Height="7" Fill="{StaticResource StatusIdleBrush}" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="StatusConn" Margin="7,0,0,0" FontSize="12" VerticalAlignment="Center"
+                               Foreground="{StaticResource TextSecondaryBrush}" Text="Not connected"/>
+                </StackPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock x:Name="StatusRefresh" FontSize="12" VerticalAlignment="Center" Margin="0,0,14,0"
+                               Foreground="{StaticResource TextDisabledBrush}"/>
+                    <Button x:Name="ActivityButton" Style="{StaticResource GhostButton}" Padding="6,1" Height="22" Margin="0,0,6,0"
+                            Click="OnToggleActivity" shell:Tip.Text="Activity" shell:Tip.Detail="Every status message with its time, and Copy diagnostics.">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Style="{StaticResource Glyph}" Text="&#xE81C;" FontSize="12"/>
+                            <TextBlock Text="Activity" FontSize="12" Margin="6,0,0,0" VerticalAlignment="Center"/>
                         </StackPanel>
-                    </HierarchicalDataTemplate>
-                </TreeView.Resources>
-            </TreeView>
+                    </Button>
+                    <Button Style="{StaticResource GhostButton}" Padding="6,1" Height="22" Click="OnOpenPalette"
+                            shell:Tip.Text="Command palette" shell:Tip.Detail="Find any page or action by typing a few letters.">
+                        <StackPanel Orientation="Horizontal">
+                            <Border Style="{StaticResource Keycap}"><TextBlock Style="{StaticResource KeycapText}" Text="Ctrl+K"/></Border>
+                            <TextBlock Text="Commands" FontSize="12" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+                <Border Width="1" Height="12" Background="{StaticResource BorderBrush}" Margin="12,0" DockPanel.Dock="Left" VerticalAlignment="Center"/>
+                <TextBlock x:Name="StatusText" Text="{Binding Status}" FontSize="12" VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis" Foreground="{StaticResource TextSecondaryBrush}"/>
+            </DockPanel>
         </Border>
-    </DockPanel>
+
+        <!-- ================= overlays ================= -->
+        <shell:CommandPalette x:Name="Palette" Grid.RowSpan="2" Grid.ColumnSpan="2"/>
+    </Grid>
 </Window>

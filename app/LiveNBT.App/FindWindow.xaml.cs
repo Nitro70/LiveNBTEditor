@@ -10,8 +10,8 @@ using LiveNBT.Protocol;
 namespace LiveNBT.App;
 
 /// <summary>
-/// Deep find over the loaded tree (Ctrl+Shift+F). Searches the in-memory data model — no server
-/// traffic, no tree materialization — then expands + selects hits through the jump callback.
+/// Deep find over the loaded tree (Ctrl+Shift+F). Searches the in-memory data model (no server
+/// traffic, no tree materialization), then expands + selects hits through the jump callback.
 /// Name and Value are ANDed; either supports substring (default) or regex matching.
 /// </summary>
 public partial class FindWindow : Window
@@ -91,7 +91,7 @@ public partial class FindWindow : Window
         }
         _index = ((_index + direction) % _results.Count + _results.Count) % _results.Count;   // wraps
         Hit hit = _results[_index];
-        StatusText.Text = $"{_index + 1} of {_results.Count} — {hit.Path}{TruncationNote()}";
+        StatusText.Text = $"{_index + 1} of {_results.Count}: {hit.Path}{TruncationNote()}";
         _jump(_resultsRoot, hit.Path);
     }
 
@@ -101,14 +101,14 @@ public partial class FindWindow : Window
         if (!EnsureResults()) return;
         ResultsList.ItemsSource = _results;
         StatusText.Text = (_results.Count == 0 ? "No results found"
-            : _results.Count >= MaxResults ? $"{_results.Count} results (capped) — click one to jump"
-            : $"{_results.Count} result(s) — click one to jump") + TruncationNote();
+            : _results.Count >= MaxResults ? $"{_results.Count} results (capped). Click one to jump"
+            : $"{_results.Count} result(s). Click one to jump") + TruncationNote();
     }
 
-    /// <summary>Appended when the walk hit its time budget — results are partial (usually a slow
+    /// <summary>Appended when the walk hit its time budget: results are partial (usually a slow
     /// regex); a simpler pattern will finish.</summary>
     private string TruncationNote() =>
-        _searchTruncated ? "  ⚠ search stopped early (pattern too slow — try a simpler one)" : "";
+        _searchTruncated ? "  ⚠ search stopped early (pattern too slow, try a simpler one)" : "";
 
     private void OnResultSelected(object sender, SelectionChangedEventArgs e)
     {
